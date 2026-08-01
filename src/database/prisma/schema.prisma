@@ -162,8 +162,8 @@ model OrganisationStaff {
   updatedAt DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   org  Organisation @relation(fields: [orgId], references: [id])
-  user User         @relation(fields: [userId], references: [id])
   role Role         @relation(fields: [roleId], references: [id])
+  user User         @relation(fields: [userId], references: [id])
 
   @@index([orgId, roleId])
   @@map("organisation_staff")
