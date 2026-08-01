@@ -1,0 +1,56 @@
+export type AccountType =
+  | 'member_savings'
+  | 'rotation_pool'
+  | 'organisation_cash'
+  | 'organisation_fee_income';
+
+export type NormalBalanceSide = 'debit' | 'credit';
+
+export type TransactionType =
+  | 'contribution'
+  | 'rotation_payout'
+  | 'fee'
+  | 'correction'
+  | 'manual_adjustment';
+
+export type EntryDirection = 'debit' | 'credit';
+
+export interface PostingLeg {
+  accountId: string;
+  direction: EntryDirection;
+  /** Whole RWF — never a float. Must be > 0. */
+  amount: bigint;
+}
+
+export interface PostTransactionCommand {
+  orgId: string;
+  transactionType: TransactionType;
+  description?: string;
+  idempotencyKey: string;
+  initiatedBy: string;
+  occurredAt?: Date;
+  legs: PostingLeg[];
+}
+
+export interface PostedTransaction {
+  id: string;
+  orgId: string;
+  transactionType: TransactionType;
+  description: string | null;
+  idempotencyKey: string;
+  initiatedBy: string;
+  occurredAt: Date;
+  legs: PostingLeg[];
+  /** True when this call returned a pre-existing transaction via idempotency replay. */
+  replayed: boolean;
+}
+
+export interface AccountRecord {
+  id: string;
+  orgId: string;
+  ownerMembershipId: string | null;
+  accountType: AccountType;
+  normalBalanceSide: NormalBalanceSide;
+  currency: string;
+  status: 'active' | 'closed';
+}

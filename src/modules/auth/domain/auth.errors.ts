@@ -1,0 +1,41 @@
+export class InvalidCredentialsError extends Error {
+  constructor() {
+    super('Invalid credentials.');
+    this.name = 'InvalidCredentialsError';
+  }
+}
+
+export class EmailOrPhoneRequiredError extends Error {
+  constructor() {
+    super('At least one of email or phone is required.');
+    this.name = 'EmailOrPhoneRequiredError';
+  }
+}
+
+export class AccountAlreadyExistsError extends Error {
+  constructor() {
+    super('An account with this email or phone already exists.');
+    this.name = 'AccountAlreadyExistsError';
+  }
+}
+
+export class AccountNotActiveError extends Error {
+  constructor(status: string) {
+    super(`Account is ${status}, not active.`);
+    this.name = 'AccountNotActiveError';
+  }
+}
+
+export class NoActiveMembershipError extends Error {
+  constructor() {
+    super('No active membership found for this organisation.');
+    this.name = 'NoActiveMembershipError';
+  }
+}
+
+export class StaffMustUseEmailError extends Error {
+  constructor() {
+    super('Platform and organisation staff must sign in with their email address, not a phone number.');
+    this.name = 'StaffMustUseEmailError';
+  }
+}

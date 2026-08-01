@@ -1,0 +1,45 @@
+import { Injectable } from '@nestjs/common';
+import { AccountRepository } from './repositories/account.repository';
+import { LedgerService } from './ledger.service';
+import type { AccountRecord, AccountType } from './domain/ledger.types';
+
+const ORG_LEVEL_ACCOUNT_TYPES: AccountType[] = ['rotation_pool', 'organisation_cash', 'organisation_fee_income'];
+
+/** Normal balance side is fixed per account type — never left to callers. */
+function normalBalanceSideFor(accountType: AccountType): 'debit' | 'credit' {
+  return accountType === 'member_savings' || accountType === 'rotation_pool' ? 'credit' : 'debit';
+}
+
+@Injectable()
+export class AccountService {
+  constructor(
+    private readonly accountRepository: AccountRepository,
+    private readonly ledgerService: LedgerService,
+  ) {}
+
+  /** Idempotent: returns the existing org-level account (e.g. organisation_cash) if already provisioned. */
+  async ensureOrgLevelAccount(orgId: string, accountType: Exclude<AccountType, 'member_savings'>): Promise<AccountRecord> {
+    if (!ORG_LEVEL_ACCOUNT_TYPES.includes(accountType)) {
+      throw new Error(`${accountType} is not a valid org-level account type.`);
+    }
+    const existing = await this.accountRepository.findOrgLevelAccount(orgId, accountType);
+    if (existing) return existing;
+    return this.accountRepository.create({ orgId, accountType, normalBalanceSide: normalBalanceSideFor(accountType) });
+  }
+
+  /** Idempotent: returns the member's existing savings account if already provisioned. */
+  async ensureMemberSavingsAccount(orgId: string, membershipId: string): Promise<AccountRecord> {
+    const existing = await this.accountRepository.findByOwnerMembership(orgId, membershipId, 'member_savings');
+    if (existing) return existing;
+    return this.accountRepository.create({
+      orgId,
+      ownerMembershipId: membershipId,
+      accountType: 'member_savings',
+      normalBalanceSide: normalBalanceSideFor('member_savings'),
+    });
+  }
+
+  async getBalance(orgId: string, accountId: string): Promise<bigint> {
+    return this.ledgerService.getAccountBalance(orgId, accountId);
+  }
+}

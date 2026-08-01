@@ -1,0 +1,28 @@
+export interface UserRecord {
+  id: string;
+  email: string | null;
+  phone: string | null;
+  passwordHash: string;
+  fullName: string;
+  preferredLanguage: 'en' | 'rw';
+  status: 'active' | 'suspended' | 'deactivated';
+}
+
+export interface ActiveMembershipRecord {
+  membershipId: string;
+  orgId: string;
+  orgName: string;
+  roleKey: string;
+}
+
+export interface ActiveStaffRecord {
+  staffId: string;
+  orgId: string;
+  orgName: string;
+  roleKey: string;
+}
+
+export interface AuthTokens {
+  accessToken: string;
+  refreshToken: string;
+}

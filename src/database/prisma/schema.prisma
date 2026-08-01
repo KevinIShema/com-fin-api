@@ -1,0 +1,463 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_MIGRATE_URL")
+  extensions = [citext, pgcrypto]
+}
+
+model User {
+  id                       String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email                    String?              @unique @db.Citext
+  phone                    String?              @unique
+  passwordHash             String               @map("password_hash")
+  fullName                 String               @map("full_name")
+  preferredLanguage        String               @default("rw") @map("preferred_language")
+  status                   String               @default("active")
+  createdAt                DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  auditLogEntries          AuditLog[]           @relation("AuditActor")
+  loginHistoryEntries      LoginHistory[]
+  memberships              Membership[]
+  invitesSent              MembershipInvite[]   @relation("InviteInvitedBy")
+  organisationModulesSet   OrganisationModule[] @relation("ModuleEnabledBy")
+  organisationStaff        OrganisationStaff?
+  paymentClaimsReviewed    PaymentClaim[]       @relation("PaymentClaimReviewedBy")
+  paymentClaimsSubmitted   PaymentClaim[]       @relation("PaymentClaimSubmittedBy")
+  platformMembership       PlatformMembership?
+  rotationQueueActionsDone RotationQueue[]      @relation("RotationActionedBy")
+  initiatedTransactions    Transaction[]        @relation("TransactionInitiatedBy")
+
+  @@map("user")
+}
+
+model Organisation {
+  id                    String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                  String
+  groupType             String                 @map("group_type")
+  district              String
+  currency              String                 @default("RWF")
+  defaultLanguage       String                 @default("rw") @map("default_language")
+  status                String                 @default("pending")
+  createdAt             DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  accounts              Account[]
+  auditLogEntries       AuditLog[]
+  contributionSchedules ContributionSchedule[]
+  ledgerEntries         LedgerEntry[]
+  meetings              Meeting[]
+  memberships           Membership[]
+  membershipInvites     MembershipInvite[]
+  organisationModules   OrganisationModule[]
+  organisationStaff     OrganisationStaff[]
+  paymentClaims         PaymentClaim[]
+  receipts              Receipt[]
+  rotationQueueEntries  RotationQueue[]
+  transactions          Transaction[]
+
+  @@index([district])
+  @@index([status])
+  @@map("organisation")
+}
+
+model Role {
+  id                  String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  scope               String
+  key                 String               @unique
+  name                String
+  description         String?
+  createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  memberships         Membership[]
+  membershipInvites   MembershipInvite[]
+  organisationStaff   OrganisationStaff[]
+  platformMemberships PlatformMembership[]
+  rolePermissions     RolePermission[]
+
+  @@map("role")
+}
+
+model Permission {
+  id              String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  key             String           @unique
+  description     String?
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rolePermissions RolePermission[]
+
+  @@map("permission")
+}
+
+model RolePermission {
+  roleId       String     @map("role_id") @db.Uuid
+  permissionId String     @map("permission_id") @db.Uuid
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permission")
+}
+
+/// Grants a platform-staff User one platform-scope Role (role.scope = 'platform')
+/// — the platform-portal analogue of `membership`, but without an org_id: platform
+/// staff act across every tenant, not within one. One row per user (a platform
+/// staffer holds exactly one platform role at a time). No RLS: platform layer,
+/// same as role/permission/role_permission.
+model PlatformMembership {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String   @unique @map("user_id") @db.Uuid
+  roleId    String   @map("role_id") @db.Uuid
+  status    String   @default("active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  role      Role     @relation(fields: [roleId], references: [id])
+  user      User     @relation(fields: [userId], references: [id])
+
+  @@index([roleId])
+  @@map("platform_membership")
+}
+
+/// Not in the documented schema — added so the platform panel's per-user login
+/// history view has real data to show. Platform-layer (no org_id, no RLS): a
+/// login attempt happens before any organisation is selected, and platform staff
+/// reviewing a user's account need to see every attempt regardless of org.
+model LoginHistory {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  ipAddress  String?  @map("ip_address")
+  userAgent  String?  @map("user_agent")
+  outcome    String
+  user       User     @relation(fields: [userId], references: [id])
+
+  @@index([userId, occurredAt])
+  @@map("login_history")
+}
+
+/// Organisation staff (org_admin/treasurer/secretary) — deliberately separate
+/// from `Membership` (plain 'member' role only, multi-org). A staffer is
+/// linked to exactly ONE organisation, ever, on a given account (`userId` is
+/// globally unique here) — to be staff at a second org they need a different
+/// email/account. This is the com-fin-admin-facing table; `Membership` is the
+/// com-fin-member-app-facing one. The same person CAN hold both simultaneously
+/// on the same account (be staff at org A and also a plain member elsewhere,
+/// or even of org A itself) — those are two independent, unrelated rows.
+/// Tenant-scoped (org_id NOT NULL, RLS'd) like `membership`, with the same
+/// dual-clause policy shape so a not-yet-org-scoped session (login) can look
+/// up "does this user have a staff assignment, and where" via
+/// TenantContextService.withUserScope() before any org is selected.
+model OrganisationStaff {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId     String    @map("org_id") @db.Uuid
+  userId    String    @unique @map("user_id") @db.Uuid
+  roleId    String    @map("role_id") @db.Uuid
+  status    String    @default("active")
+  joinedAt  DateTime  @default(now()) @map("joined_at") @db.Timestamptz(6)
+  leftAt    DateTime? @map("left_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org  Organisation @relation(fields: [orgId], references: [id])
+  user User         @relation(fields: [userId], references: [id])
+  role Role         @relation(fields: [roleId], references: [id])
+
+  @@index([orgId, roleId])
+  @@map("organisation_staff")
+}
+
+model Membership {
+  id                   String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                String             @map("org_id") @db.Uuid
+  userId               String             @map("user_id") @db.Uuid
+  roleId               String             @map("role_id") @db.Uuid
+  status               String             @default("active")
+  joinedAt             DateTime           @default(now()) @map("joined_at") @db.Timestamptz(6)
+  leftAt               DateTime?          @map("left_at") @db.Timestamptz(6)
+  createdAt            DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  ownedAccounts        Account[]
+  attendances          Attendance[]
+  org                  Organisation       @relation(fields: [orgId], references: [id])
+  role                 Role               @relation(fields: [roleId], references: [id])
+  user                 User               @relation(fields: [userId], references: [id])
+  membershipInvitesFor MembershipInvite[] @relation("InviteResultingMembership")
+  paymentClaims        PaymentClaim[]
+  receiptsIssued       Receipt[]
+  rotationQueueEntries RotationQueue[]
+
+  @@unique([orgId, userId])
+  @@index([orgId, roleId])
+  @@map("membership")
+}
+
+model Account {
+  id                String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId             String        @map("org_id") @db.Uuid
+  ownerMembershipId String?       @map("owner_membership_id") @db.Uuid
+  accountType       String        @map("account_type")
+  normalBalanceSide String        @map("normal_balance_side")
+  currency          String        @default("RWF")
+  status            String        @default("active")
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  org               Organisation  @relation(fields: [orgId], references: [id])
+  ownerMembership   Membership?   @relation(fields: [ownerMembershipId], references: [id])
+  ledgerEntries     LedgerEntry[]
+
+  @@index([orgId, ownerMembershipId])
+  @@index([orgId, accountType])
+  @@map("account")
+}
+
+model Transaction {
+  id                   String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                String         @map("org_id") @db.Uuid
+  transactionType      String         @map("transaction_type")
+  description          String?
+  idempotencyKey       String         @map("idempotency_key")
+  initiatedBy          String         @map("initiated_by") @db.Uuid
+  occurredAt           DateTime       @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  createdAt            DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  ledgerEntries        LedgerEntry[]
+  paymentClaimResultOf PaymentClaim?  @relation("PaymentClaimResultingTransaction")
+  receipts             Receipt[]
+  rotationQueuePayout  RotationQueue? @relation("RotationPayoutTransaction")
+  initiator            User           @relation("TransactionInitiatedBy", fields: [initiatedBy], references: [id])
+  org                  Organisation   @relation(fields: [orgId], references: [id])
+
+  @@unique([orgId, idempotencyKey])
+  @@index([orgId, occurredAt])
+  @@map("transaction")
+}
+
+model LedgerEntry {
+  id            String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId         String       @map("org_id") @db.Uuid
+  transactionId String       @map("transaction_id") @db.Uuid
+  accountId     String       @map("account_id") @db.Uuid
+  direction     String
+  amount        BigInt
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  account       Account      @relation(fields: [accountId], references: [id])
+  org           Organisation @relation(fields: [orgId], references: [id])
+  transaction   Transaction  @relation(fields: [transactionId], references: [id])
+
+  @@index([accountId, createdAt])
+  @@index([transactionId])
+  @@map("ledger_entry")
+}
+
+model ContributionSchedule {
+  id                   String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                String          @map("org_id") @db.Uuid
+  name                 String
+  frequency            String
+  amountExpected       BigInt          @map("amount_expected")
+  startDate            DateTime        @map("start_date") @db.Date
+  endDate              DateTime?       @map("end_date") @db.Date
+  status               String          @default("active")
+  createdAt            DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  org                  Organisation    @relation(fields: [orgId], references: [id])
+  paymentClaims        PaymentClaim[]
+  rotationQueueEntries RotationQueue[]
+
+  @@index([orgId, status])
+  @@map("contribution_schedule")
+}
+
+/// Extended beyond the documented schema (documented status enum was only
+/// pending/paid_out/skipped) — see docs in the implementation plan for the full
+/// pause/skip/replace state machine and rationale (chit-fund/Stripe/job-queue research).
+model RotationQueue {
+  id                     String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                  String                @map("org_id") @db.Uuid
+  contributionScheduleId String?               @map("contribution_schedule_id") @db.Uuid
+  membershipId           String                @map("membership_id") @db.Uuid
+  position               Int
+  scheduledPeriod        DateTime              @map("scheduled_period") @db.Date
+  status                 String                @default("pending")
+  paidOutTransactionId   String?               @unique @map("paid_out_transaction_id") @db.Uuid
+  predecessorEntryId     String?               @map("predecessor_entry_id") @db.Uuid
+  pausedAt               DateTime?             @map("paused_at") @db.Timestamptz(6)
+  pauseReason            String?               @map("pause_reason")
+  resumedAt              DateTime?             @map("resumed_at") @db.Timestamptz(6)
+  skippedAt              DateTime?             @map("skipped_at") @db.Timestamptz(6)
+  skipReason             String?               @map("skip_reason")
+  replacedAt             DateTime?             @map("replaced_at") @db.Timestamptz(6)
+  replaceReason          String?               @map("replace_reason")
+  actionedByUserId       String?               @map("actioned_by_user_id") @db.Uuid
+  createdAt              DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  actionedByUser         User?                 @relation("RotationActionedBy", fields: [actionedByUserId], references: [id])
+  contributionSchedule   ContributionSchedule? @relation(fields: [contributionScheduleId], references: [id])
+  membership             Membership            @relation(fields: [membershipId], references: [id])
+  org                    Organisation          @relation(fields: [orgId], references: [id])
+  paidOutTransaction     Transaction?          @relation("RotationPayoutTransaction", fields: [paidOutTransactionId], references: [id])
+  predecessorEntry       RotationQueue?        @relation("RotationQueueChain", fields: [predecessorEntryId], references: [id])
+  successorEntries       RotationQueue[]       @relation("RotationQueueChain")
+
+  @@index([orgId, contributionScheduleId, position, scheduledPeriod])
+  @@map("rotation_queue")
+}
+
+model Meeting {
+  id          String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId       String       @map("org_id") @db.Uuid
+  scheduledAt DateTime     @map("scheduled_at") @db.Timestamptz(6)
+  location    String?
+  agenda      String?
+  status      String       @default("scheduled")
+  finalizedAt DateTime?    @map("finalized_at") @db.Timestamptz(6)
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  attendances Attendance[]
+  org         Organisation @relation(fields: [orgId], references: [id])
+
+  @@index([orgId, scheduledAt])
+  @@map("meeting")
+}
+
+model Attendance {
+  id           String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId        String     @map("org_id") @db.Uuid
+  meetingId    String     @map("meeting_id") @db.Uuid
+  membershipId String     @map("membership_id") @db.Uuid
+  status       String
+  recordedAt   DateTime   @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  meeting      Meeting    @relation(fields: [meetingId], references: [id])
+  membership   Membership @relation(fields: [membershipId], references: [id])
+
+  @@unique([meetingId, membershipId])
+  @@map("attendance")
+}
+
+model Receipt {
+  id                   String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                String       @map("org_id") @db.Uuid
+  receiptType          String       @map("receipt_type")
+  transactionId        String?      @map("transaction_id") @db.Uuid
+  receiptNumber        String       @map("receipt_number")
+  issuedToMembershipId String       @map("issued_to_membership_id") @db.Uuid
+  periodStart          DateTime?    @map("period_start") @db.Date
+  periodEnd            DateTime?    @map("period_end") @db.Date
+  storageRef           String?      @map("storage_ref")
+  issuedAt             DateTime     @default(now()) @map("issued_at") @db.Timestamptz(6)
+  issuedToMembership   Membership   @relation(fields: [issuedToMembershipId], references: [id])
+  org                  Organisation @relation(fields: [orgId], references: [id])
+  transaction          Transaction? @relation(fields: [transactionId], references: [id])
+
+  @@unique([orgId, receiptNumber])
+  @@index([orgId, issuedToMembershipId, issuedAt])
+  @@map("receipt")
+}
+
+/// `org_id` is nullable here — the one documented exception to "every tenant table
+/// carries a non-nullable org_id" (platform-attributed rows have org_id = NULL).
+/// Extended with prev_hash/hash for hash-chaining (not in docs, additive).
+model AuditLog {
+  id          String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId       String?       @map("org_id") @db.Uuid
+  actorUserId String?       @map("actor_user_id") @db.Uuid
+  action      String
+  subjectType String        @map("subject_type")
+  subjectId   String        @map("subject_id") @db.Uuid
+  metadata    Json?
+  occurredAt  DateTime      @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  prevHash    String?       @map("prev_hash")
+  hash        String
+  /// Internal ordering column, not part of the documented schema. The hash chain is
+  /// PER-ORGANISATION (a tenant-scoped RLS session can only ever read its own org's
+  /// rows, so it cannot correctly compute a *global* "latest hash" — a global chain
+  /// would require routing every tenant audit write through platform_bypass, which
+  /// would break write-atomicity with the rest of the request's transaction).
+  /// Platform-attributed rows (org_id IS NULL) form their own separate chain.
+  /// `chainSeq` gives each chain a deterministic append order under concurrency,
+  /// independent of `occurred_at` (which can collide at millisecond resolution).
+  chainSeq    BigInt        @unique @default(autoincrement()) @map("chain_seq")
+  actor       User?         @relation("AuditActor", fields: [actorUserId], references: [id])
+  org         Organisation? @relation(fields: [orgId], references: [id])
+
+  @@index([orgId, occurredAt])
+  @@index([subjectType, subjectId])
+  @@index([orgId, chainSeq])
+  @@map("audit_log")
+}
+
+model OrganisationModule {
+  id            String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId         String       @map("org_id") @db.Uuid
+  moduleKey     String       @map("module_key")
+  enabled       Boolean      @default(false)
+  config        Json?
+  enabledAt     DateTime?    @map("enabled_at") @db.Timestamptz(6)
+  enabledBy     String?      @map("enabled_by") @db.Uuid
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  enabledByUser User?        @relation("ModuleEnabledBy", fields: [enabledBy], references: [id])
+  org           Organisation @relation(fields: [orgId], references: [id])
+
+  @@unique([orgId, moduleKey])
+  @@map("organisation_module")
+}
+
+/// Not in the documented schema — added per this build's own decision so the
+/// requested invite flow has somewhere to live without touching the documented
+/// `membership` table shape. Acceptance always creates/reactivates a `membership`
+/// row exactly per the documented shape.
+model MembershipInvite {
+  id                    String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                 String       @map("org_id") @db.Uuid
+  roleId                String       @map("role_id") @db.Uuid
+  contactEmail          String?      @map("contact_email") @db.Citext
+  contactPhone          String?      @map("contact_phone")
+  tokenHash             String       @unique @map("token_hash")
+  status                String       @default("pending")
+  invitedByUserId       String       @map("invited_by_user_id") @db.Uuid
+  expiresAt             DateTime     @map("expires_at") @db.Timestamptz(6)
+  acceptedAt            DateTime?    @map("accepted_at") @db.Timestamptz(6)
+  resultingMembershipId String?      @map("resulting_membership_id") @db.Uuid
+  createdAt             DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  invitedByUser         User         @relation("InviteInvitedBy", fields: [invitedByUserId], references: [id])
+  org                   Organisation @relation(fields: [orgId], references: [id])
+  resultingMembership   Membership?  @relation("InviteResultingMembership", fields: [resultingMembershipId], references: [id])
+  role                  Role         @relation(fields: [roleId], references: [id])
+
+  @@index([orgId, status])
+  @@map("membership_invite")
+}
+
+/// Not in the documented schema — added per this build's own decision. A claim
+/// holds no ledger_entry rows itself; confirmation is the only path that calls
+/// LedgerService.postTransaction() to produce the real, balanced `transaction`.
+model PaymentClaim {
+  id                     String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                  String                @map("org_id") @db.Uuid
+  membershipId           String                @map("membership_id") @db.Uuid
+  contributionScheduleId String?               @map("contribution_schedule_id") @db.Uuid
+  claimedAmount          BigInt                @map("claimed_amount")
+  method                 String
+  reference              String?
+  status                 String                @default("pending")
+  submittedByUserId      String                @map("submitted_by_user_id") @db.Uuid
+  reviewedByUserId       String?               @map("reviewed_by_user_id") @db.Uuid
+  reviewedAt             DateTime?             @map("reviewed_at") @db.Timestamptz(6)
+  rejectionReason        String?               @map("rejection_reason")
+  resultingTransactionId String?               @unique @map("resulting_transaction_id") @db.Uuid
+  createdAt              DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  contributionSchedule   ContributionSchedule? @relation(fields: [contributionScheduleId], references: [id])
+  membership             Membership            @relation(fields: [membershipId], references: [id])
+  org                    Organisation          @relation(fields: [orgId], references: [id])
+  resultingTransaction   Transaction?          @relation("PaymentClaimResultingTransaction", fields: [resultingTransactionId], references: [id])
+  reviewedByUser         User?                 @relation("PaymentClaimReviewedBy", fields: [reviewedByUserId], references: [id])
+  submittedByUser        User                  @relation("PaymentClaimSubmittedBy", fields: [submittedByUserId], references: [id])
+
+  @@index([orgId, status])
+  @@map("payment_claim")
+}

@@ -1,0 +1,20 @@
+import { ApiPropertyOptional } from '@nestjs/swagger';
+import { IsIn, IsOptional, IsString } from 'class-validator';
+import { PaginationQueryDto } from '../../../common/pagination/pagination-query.dto';
+
+export class ListMembershipsQueryDto extends PaginationQueryDto {
+  @ApiPropertyOptional({ enum: ['active', 'suspended', 'left'] })
+  @IsOptional()
+  @IsIn(['active', 'suspended', 'left'])
+  status?: 'active' | 'suspended' | 'left';
+
+  @ApiPropertyOptional({ enum: ['org_admin', 'treasurer', 'secretary', 'member'] })
+  @IsOptional()
+  @IsIn(['org_admin', 'treasurer', 'secretary', 'member'])
+  roleKey?: string;
+
+  @ApiPropertyOptional({ description: 'Free-text search on member name.' })
+  @IsOptional()
+  @IsString()
+  q?: string;
+}

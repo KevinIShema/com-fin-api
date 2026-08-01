@@ -1,0 +1,53 @@
+{
+  "parser": "@typescript-eslint/parser",
+  "parserOptions": {
+    "project": "tsconfig.json",
+    "sourceType": "module"
+  },
+  "plugins": ["@typescript-eslint", "import"],
+  "extends": [
+    "eslint:recommended",
+    "plugin:@typescript-eslint/recommended",
+    "plugin:import/typescript",
+    "eslint-config-prettier"
+  ],
+  "root": true,
+  "env": {
+    "node": true,
+    "jest": true
+  },
+  "ignorePatterns": [".eslintrc.json", "dist", "node_modules"],
+  "rules": {
+    "@typescript-eslint/interface-name-prefix": "off",
+    "@typescript-eslint/explicit-function-return-type": "off",
+    "@typescript-eslint/explicit-module-boundary-types": "off",
+    "@typescript-eslint/no-explicit-any": "warn",
+    "@typescript-eslint/no-unused-vars": ["warn", { "argsIgnorePattern": "^_" }]
+  },
+  "overrides": [
+    {
+      "files": ["src/modules/**/repositories/**/*.ts"],
+      "excludedFiles": [
+        "src/modules/auth/repositories/**/*.ts",
+        "src/modules/organisations/repositories/**/*.ts",
+        "src/modules/platform-staff/repositories/**/*.ts",
+        "src/modules/platform-users/repositories/**/*.ts",
+        "src/modules/audit-log/repositories/**/*.ts",
+        "src/modules/platform-dashboard/repositories/**/*.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/common/prisma/prisma.service", "**/common/prisma/*"],
+                "message": "Feature-module repositories must not import PrismaService/PlatformBypassPrismaService directly — use TenantContextService.getClient() so queries run inside the request's RLS-scoped transaction. Direct Prisma access is reserved for common/ infra (rbac, audit, tenancy), modules/auth/repositories, and the platform-panel repositories explicitly excluded above (organisations, platform-staff, platform-users, audit-log, platform-dashboard), which legitimately touch platform-layer tables or need cross-org bypass reads outside any single tenant's request context."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

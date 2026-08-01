@@ -1,0 +1,71 @@
+import { Injectable } from '@nestjs/common';
+import { PrismaService } from '../../../common/prisma/prisma.service';
+import type { UserRecord } from '../domain/auth.types';
+
+/**
+ * `user` is a platform-scoped table (no org_id, no RLS) and Auth's routes
+ * (register/login/refresh) run before any organisation is selected, so this
+ * repository uses PrismaService directly rather than TenantContextService — there
+ * is no per-request RLS-scoped transaction to join at this point in the pipeline.
+ */
+@Injectable()
+export class UserRepository {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async findByEmailOrPhone(identifier: string): Promise<UserRecord | null> {
+    const row = await this.prisma.user.findFirst({
+      where: { OR: [{ email: identifier }, { phone: identifier }] },
+    });
+    return row ? this.toUserRecord(row) : null;
+  }
+
+  /** Login is email-only (no phone) — see LoginDto's @IsEmail() validator for the rationale. */
+  async findByEmail(email: string): Promise<UserRecord | null> {
+    const row = await this.prisma.user.findUnique({ where: { email } });
+    return row ? this.toUserRecord(row) : null;
+  }
+
+  async findById(id: string): Promise<UserRecord | null> {
+    const row = await this.prisma.user.findUnique({ where: { id } });
+    return row ? this.toUserRecord(row) : null;
+  }
+
+  async create(input: {
+    email?: string | null;
+    phone?: string | null;
+    passwordHash: string;
+    fullName: string;
+    preferredLanguage?: 'en' | 'rw';
+  }): Promise<UserRecord> {
+    const row = await this.prisma.user.create({
+      data: {
+        email: input.email ?? null,
+        phone: input.phone ?? null,
+        passwordHash: input.passwordHash,
+        fullName: input.fullName,
+        preferredLanguage: input.preferredLanguage ?? 'rw',
+      },
+    });
+    return this.toUserRecord(row);
+  }
+
+  private toUserRecord(row: {
+    id: string;
+    email: string | null;
+    phone: string | null;
+    passwordHash: string;
+    fullName: string;
+    preferredLanguage: string;
+    status: string;
+  }): UserRecord {
+    return {
+      id: row.id,
+      email: row.email,
+      phone: row.phone,
+      passwordHash: row.passwordHash,
+      fullName: row.fullName,
+      preferredLanguage: row.preferredLanguage as 'en' | 'rw',
+      status: row.status as 'active' | 'suspended' | 'deactivated',
+    };
+  }
+}

@@ -1,0 +1,22 @@
+import type { MongoAbility } from '@casl/ability';
+
+export type Action = 'create' | 'read' | 'update' | 'delete' | 'manage';
+
+export type Subject =
+  | 'Organisation'
+  | 'OrganisationModule'
+  | 'Membership'
+  | 'MembershipInvite'
+  | 'Account'
+  | 'Transaction'
+  | 'LedgerEntry'
+  | 'ContributionSchedule'
+  | 'RotationQueue'
+  | 'Meeting'
+  | 'Attendance'
+  | 'Receipt'
+  | 'PaymentClaim'
+  | 'AuditLog'
+  | 'all';
+
+export type AppAbility = MongoAbility<[Action, Subject]>;

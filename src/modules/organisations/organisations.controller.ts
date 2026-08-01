@@ -1,0 +1,217 @@
+import { Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, HttpStatus, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { ApiBearerAuth, ApiOkResponse, ApiCreatedResponse, ApiTags } from '@nestjs/swagger';
+import { CurrentUser } from '../../common/auth/decorators/current-user.decorator';
+import { CurrentOrg } from '../../common/tenancy/decorators/current-org.decorator';
+import { SkipOrgContext } from '../../common/tenancy/decorators/skip-org-context.decorator';
+import { RequiresPlatformRole } from '../../common/rbac/decorators/requires-platform-role.decorator';
+import { RequiresPermission } from '../../common/rbac/decorators/requires-permission.decorator';
+import { Audited } from '../../common/audit/decorators/audited.decorator';
+import { AuditLogRepository } from '../../common/audit/audit-log.repository';
+import { assertOrgMatch } from '../../common/tenancy/assert-org-match';
+import type { AuthenticatedUser, TenantRequestContext } from '../../common/auth/jwt-payload.interface';
+import { OrganisationsService } from './organisations.service';
+import { OrganisationLifecycleService } from './organisation-lifecycle.service';
+import { OrganisationModuleRepository } from './repositories/organisation-module.repository';
+import { ListOrganisationsQueryDto } from './dto/list-organisations.query.dto';
+import { RegisterOrganisationDto } from './dto/register-organisation.dto';
+import { UpdateOrganisationDto } from './dto/update-organisation.dto';
+import { RejectOrganisationDto } from './dto/reject-organisation.dto';
+import { SuspendOrganisationDto } from './dto/suspend-organisation.dto';
+import { ToggleModuleDto } from './dto/toggle-module.dto';
+import {
+  OrganisationListResponseDto,
+  OrganisationResponseDto,
+  RegisterOrganisationResponseDto,
+} from './dto/organisation.response.dto';
+import { OrganisationModuleResponseDto } from './dto/organisation-module.response.dto';
+import { FoundingAdminAlreadyExistsError, InvalidOrganisationTransitionError, OrganisationAccessDeniedError, OrganisationNotFoundError } from './domain/organisation.errors';
+
+@ApiTags('organisations')
+@ApiBearerAuth('access-token')
+@Controller({ path: 'organisations', version: '1' })
+export class OrganisationsController {
+  constructor(
+    private readonly organisationsService: OrganisationsService,
+    private readonly lifecycleService: OrganisationLifecycleService,
+    private readonly moduleRepository: OrganisationModuleRepository,
+    private readonly auditLogRepository: AuditLogRepository,
+  ) {}
+
+  @Get()
+  @RequiresPlatformRole()
+  @SkipOrgContext()
+  @ApiOkResponse({ type: OrganisationListResponseDto })
+  async list(@Query() query: ListOrganisationsQueryDto): Promise<OrganisationListResponseDto> {
+    const page = query.page ?? 1;
+    const pageSize = query.pageSize ?? 20;
+    const { items, total } = await this.organisationsService.list({
+      status: query.status,
+      groupType: query.groupType,
+      district: query.district,
+      q: query.q,
+      page,
+      pageSize,
+    });
+    return { data: items, page, pageSize, total };
+  }
+
+  @Post()
+  @RequiresPlatformRole()
+  @SkipOrgContext()
+  @ApiCreatedResponse({ type: RegisterOrganisationResponseDto })
+  async register(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: RegisterOrganisationDto,
+  ): Promise<RegisterOrganisationResponseDto> {
+    try {
+      const result = await this.organisationsService.register(dto);
+      await this.auditLogRepository.writeAsPlatformIntoOrgChain(result.organisation.id, {
+        actorUserId: user.id,
+        action: 'organisation.registered',
+        subjectType: 'Organisation',
+        subjectId: result.organisation.id,
+        metadata: { hasFoundingAdmin: Boolean(dto.initialAdmin) },
+      });
+      return { ...result.organisation, foundingAdminTemporaryPassword: result.foundingAdminTemporaryPassword };
+    } catch (err) {
+      if (err instanceof FoundingAdminAlreadyExistsError) throw new ConflictException(err.message);
+      throw err;
+    }
+  }
+
+  @Get(':orgId')
+  @SkipOrgContext()
+  @ApiOkResponse({ type: OrganisationResponseDto })
+  async get(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+  ): Promise<OrganisationResponseDto> {
+    try {
+      return await this.organisationsService.getForCaller(orgId, {
+        platformRole: user.platformRole,
+        memberships: user.memberships,
+      });
+    } catch (err) {
+      if (err instanceof OrganisationAccessDeniedError) throw new ForbiddenException(err.message);
+      if (err instanceof OrganisationNotFoundError) throw new NotFoundException(err.message);
+      throw err;
+    }
+  }
+
+  @Patch(':orgId')
+  @RequiresPermission('update', 'Organisation')
+  @Audited('organisation.update', 'Organisation')
+  @ApiOkResponse({ type: OrganisationResponseDto })
+  async update(
+    @CurrentOrg() tenant: TenantRequestContext,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Body() dto: UpdateOrganisationDto,
+  ): Promise<OrganisationResponseDto> {
+    assertOrgMatch(orgId, tenant);
+    return this.organisationsService.update(orgId, dto);
+  }
+
+  @Post(':orgId/approve')
+  @RequiresPlatformRole()
+  @SkipOrgContext()
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({ type: OrganisationResponseDto })
+  async approve(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+  ): Promise<OrganisationResponseDto> {
+    return this.runTransition(() => this.lifecycleService.approve(orgId, user.id));
+  }
+
+  @Post(':orgId/reject')
+  @RequiresPlatformRole()
+  @SkipOrgContext()
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({ type: OrganisationResponseDto })
+  async reject(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Body() dto: RejectOrganisationDto,
+  ): Promise<OrganisationResponseDto> {
+    return this.runTransition(() => this.lifecycleService.reject(orgId, user.id, dto.reason));
+  }
+
+  @Post(':orgId/suspend')
+  @RequiresPlatformRole()
+  @SkipOrgContext()
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({ type: OrganisationResponseDto })
+  async suspend(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Body() dto: SuspendOrganisationDto,
+  ): Promise<OrganisationResponseDto> {
+    return this.runTransition(() => this.lifecycleService.suspend(orgId, user.id, dto.reason));
+  }
+
+  @Post(':orgId/reactivate')
+  @RequiresPlatformRole()
+  @SkipOrgContext()
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({ type: OrganisationResponseDto })
+  async reactivate(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+  ): Promise<OrganisationResponseDto> {
+    return this.runTransition(() => this.lifecycleService.reactivate(orgId, user.id));
+  }
+
+  @Post(':orgId/archive')
+  @RequiresPlatformRole()
+  @SkipOrgContext()
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({ type: OrganisationResponseDto })
+  async archive(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+  ): Promise<OrganisationResponseDto> {
+    return this.runTransition(() => this.lifecycleService.archive(orgId, user.id));
+  }
+
+  @Get(':orgId/modules')
+  @RequiresPermission('read', 'OrganisationModule')
+  @ApiOkResponse({ type: [OrganisationModuleResponseDto] })
+  async listModules(
+    @CurrentOrg() tenant: TenantRequestContext,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+  ): Promise<OrganisationModuleResponseDto[]> {
+    assertOrgMatch(orgId, tenant);
+    return this.moduleRepository.listForOrg(orgId);
+  }
+
+  @Patch(':orgId/modules/:moduleKey')
+  @RequiresPlatformRole()
+  @SkipOrgContext()
+  @ApiOkResponse({ type: OrganisationModuleResponseDto })
+  async toggleModule(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('moduleKey') moduleKey: string,
+    @Body() dto: ToggleModuleDto,
+  ): Promise<OrganisationModuleResponseDto> {
+    const result = await this.moduleRepository.toggle(orgId, moduleKey, dto.enabled, user.id);
+    await this.auditLogRepository.writeAsPlatformIntoOrgChain(orgId, {
+      actorUserId: user.id,
+      action: dto.enabled ? 'organisation_module.enabled' : 'organisation_module.disabled',
+      subjectType: 'OrganisationModule',
+      subjectId: result.id,
+      metadata: { moduleKey },
+    });
+    return result;
+  }
+
+  private async runTransition(fn: () => Promise<OrganisationResponseDto>): Promise<OrganisationResponseDto> {
+    try {
+      return await fn();
+    } catch (err) {
+      if (err instanceof OrganisationNotFoundError) throw new NotFoundException(err.message);
+      if (err instanceof InvalidOrganisationTransitionError) throw new ConflictException(err.message);
+      throw err;
+    }
+  }
+}

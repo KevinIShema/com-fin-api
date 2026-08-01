@@ -1,0 +1,122 @@
+import { Injectable } from '@nestjs/common';
+import { PrismaService } from '../../../common/prisma/prisma.service';
+import { PlatformBypassPrismaService } from '../../../common/prisma/platform-bypass-prisma.service';
+import type { OrganisationListItemRecord, OrganisationRecord, OrganisationStatus } from '../domain/organisation.types';
+
+export interface ListOrganisationsFilter {
+  status?: OrganisationStatus;
+  groupType?: string;
+  district?: string;
+  q?: string;
+  page: number;
+  pageSize: number;
+}
+
+/**
+ * `organisation` carries no RLS (platform layer — see schema.prisma), so reads
+ * and writes on the org row itself use the plain app-role PrismaService. Member
+ * counts require aggregating the RLS'd `membership` table across every org in a
+ * single list page, which needs the platform_bypass connection (see
+ * PlatformBypassPrismaService's doc comment) — this repository is one of its
+ * documented legitimate consumers.
+ */
+@Injectable()
+export class OrganisationRepository {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly platformBypass: PlatformBypassPrismaService,
+  ) {}
+
+  async list(filter: ListOrganisationsFilter): Promise<{ items: OrganisationListItemRecord[]; total: number }> {
+    const where = {
+      ...(filter.status ? { status: filter.status } : {}),
+      ...(filter.groupType ? { groupType: filter.groupType } : {}),
+      ...(filter.district ? { district: filter.district } : {}),
+      ...(filter.q ? { name: { contains: filter.q, mode: 'insensitive' as const } } : {}),
+    };
+
+    const [rows, total] = await Promise.all([
+      this.prisma.organisation.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: (filter.page - 1) * filter.pageSize,
+        take: filter.pageSize,
+      }),
+      this.prisma.organisation.count({ where }),
+    ]);
+
+    const counts = await this.platformBypass.membership.groupBy({
+      by: ['orgId'],
+      where: { orgId: { in: rows.map((r) => r.id) }, status: 'active' },
+      _count: { _all: true },
+    });
+    const countByOrgId = new Map(counts.map((c) => [c.orgId, c._count._all]));
+
+    return {
+      items: rows.map((row) => ({ ...this.toRecord(row), memberCount: countByOrgId.get(row.id) ?? 0 })),
+      total,
+    };
+  }
+
+  async findById(orgId: string): Promise<OrganisationRecord | null> {
+    const row = await this.prisma.organisation.findUnique({ where: { id: orgId } });
+    return row ? this.toRecord(row) : null;
+  }
+
+  async create(input: {
+    name: string;
+    groupType: string;
+    district: string;
+    currency?: string;
+    defaultLanguage?: string;
+  }): Promise<OrganisationRecord> {
+    const row = await this.prisma.organisation.create({
+      data: {
+        name: input.name,
+        groupType: input.groupType,
+        district: input.district,
+        currency: input.currency ?? 'RWF',
+        defaultLanguage: input.defaultLanguage ?? 'rw',
+        status: 'pending',
+      },
+    });
+    return this.toRecord(row);
+  }
+
+  async update(
+    orgId: string,
+    input: Partial<{ name: string; district: string; defaultLanguage: string }>,
+  ): Promise<OrganisationRecord> {
+    const row = await this.prisma.organisation.update({ where: { id: orgId }, data: input });
+    return this.toRecord(row);
+  }
+
+  async updateStatus(orgId: string, status: OrganisationStatus): Promise<OrganisationRecord> {
+    const row = await this.prisma.organisation.update({ where: { id: orgId }, data: { status } });
+    return this.toRecord(row);
+  }
+
+  private toRecord(row: {
+    id: string;
+    name: string;
+    groupType: string;
+    district: string;
+    currency: string;
+    defaultLanguage: string;
+    status: string;
+    createdAt: Date;
+    updatedAt: Date;
+  }): OrganisationRecord {
+    return {
+      id: row.id,
+      name: row.name,
+      groupType: row.groupType,
+      district: row.district,
+      currency: row.currency,
+      defaultLanguage: row.defaultLanguage,
+      status: row.status as OrganisationStatus,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    };
+  }
+}
