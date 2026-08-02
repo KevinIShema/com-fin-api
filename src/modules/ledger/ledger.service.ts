@@ -45,6 +45,19 @@ export class LedgerService {
     return posted;
   }
 
+  /**
+   * Exposes the same idempotency-key lookup postTransaction() uses internally,
+   * for callers that need to distinguish "this exact request already
+   * happened" (a legitimate retry) from "this resource has already moved on
+   * to a different decision" — see PendingContributionsService.verify() and
+   * LoanApplicationsService.approve(), both of which have their own
+   * higher-level status guard that would otherwise reject a same-key retry
+   * with a 409 instead of replaying it.
+   */
+  async findByIdempotencyKey(orgId: string, idempotencyKey: string): Promise<PostedTransaction | null> {
+    return this.ledgerRepository.findByIdempotencyKey(orgId, idempotencyKey);
+  }
+
   async getAccountBalance(orgId: string, accountId: string): Promise<bigint> {
     const account = await this.accountRepository.findById(orgId, accountId);
     if (!account) {

@@ -5,7 +5,11 @@ import type { AccountRecord, AccountType } from './domain/ledger.types';
 
 const ORG_LEVEL_ACCOUNT_TYPES: AccountType[] = ['rotation_pool', 'organisation_cash', 'organisation_fee_income'];
 
-/** Normal balance side is fixed per account type — never left to callers. */
+/**
+ * Normal balance side is fixed per account type — never left to callers.
+ * member_loan is debit-normal: it's an asset from the org's perspective (money
+ * owed TO the org by the member), the same treatment as organisation_cash.
+ */
 function normalBalanceSideFor(accountType: AccountType): 'debit' | 'credit' {
   return accountType === 'member_savings' || accountType === 'rotation_pool' ? 'credit' : 'debit';
 }
@@ -18,7 +22,7 @@ export class AccountService {
   ) {}
 
   /** Idempotent: returns the existing org-level account (e.g. organisation_cash) if already provisioned. */
-  async ensureOrgLevelAccount(orgId: string, accountType: Exclude<AccountType, 'member_savings'>): Promise<AccountRecord> {
+  async ensureOrgLevelAccount(orgId: string, accountType: Exclude<AccountType, 'member_savings' | 'member_loan'>): Promise<AccountRecord> {
     if (!ORG_LEVEL_ACCOUNT_TYPES.includes(accountType)) {
       throw new Error(`${accountType} is not a valid org-level account type.`);
     }
@@ -36,6 +40,18 @@ export class AccountService {
       ownerMembershipId: membershipId,
       accountType: 'member_savings',
       normalBalanceSide: normalBalanceSideFor('member_savings'),
+    });
+  }
+
+  /** Idempotent: returns the member's existing loan account if already provisioned. */
+  async ensureMemberLoanAccount(orgId: string, membershipId: string): Promise<AccountRecord> {
+    const existing = await this.accountRepository.findByOwnerMembership(orgId, membershipId, 'member_loan');
+    if (existing) return existing;
+    return this.accountRepository.create({
+      orgId,
+      ownerMembershipId: membershipId,
+      accountType: 'member_loan',
+      normalBalanceSide: normalBalanceSideFor('member_loan'),
     });
   }
 

@@ -1,0 +1,191 @@
+import { Injectable } from '@nestjs/common';
+import { AccountService } from '../ledger/account.service';
+import { LedgerService } from '../ledger/ledger.service';
+import { bigintToSafeNumber } from '../../common/money/bigint-number';
+import { LoanApplicationRepository, type ListLoanApplicationsFilter } from './repositories/loan-application.repository';
+import { LoanApplicationCommentRepository } from './repositories/loan-application-comment.repository';
+import { LoanApplicationNotFoundError, LoanApplicationNotPendingError, StaffCannotSubmitLoanApplicationError } from './domain/loan-application.errors';
+import type { LoanApplicationCommentRecord, LoanApplicationRecord } from './domain/loan-application.types';
+
+export interface CallerContext {
+  userId: string;
+  membershipId: string;
+  roleKey: string;
+}
+
+export interface CreateLoanApplicationInput {
+  requestedAmount: number;
+  purpose: string;
+}
+
+export interface LoanApplicationView {
+  id: string;
+  orgId: string;
+  membershipId: string;
+  requestedAmount: number;
+  purpose: string;
+  status: string;
+  decisionReason: string | null;
+  reviewedBy: string | null;
+  reviewedAt: Date | null;
+  transactionId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface LoanApplicationDetailView extends LoanApplicationView {
+  comments: { id: string; authorUserId: string; body: string; createdAt: Date }[];
+  creditSummary: {
+    savingsBalance: number;
+    memberSinceDays: number;
+    verifiedContributionsCount: number;
+    rejectedContributionsCount: number;
+  };
+}
+
+@Injectable()
+export class LoanApplicationsService {
+  constructor(
+    private readonly repository: LoanApplicationRepository,
+    private readonly commentRepository: LoanApplicationCommentRepository,
+    private readonly accountService: AccountService,
+    private readonly ledgerService: LedgerService,
+  ) {}
+
+  async list(
+    orgId: string,
+    caller: CallerContext,
+    filter: Omit<ListLoanApplicationsFilter, 'membershipId'>,
+  ): Promise<{ items: LoanApplicationView[]; total: number }> {
+    const { items, total } = await this.repository.list(orgId, {
+      ...filter,
+      membershipId: caller.roleKey === 'member' ? caller.membershipId : undefined,
+    });
+    return { items: items.map(this.toView), total };
+  }
+
+  async get(orgId: string, caller: CallerContext, id: string): Promise<LoanApplicationDetailView> {
+    const record = await this.findOwnedOrThrow(orgId, caller, id);
+    const [comments, creditSummary] = await Promise.all([
+      this.commentRepository.listForApplication(orgId, id),
+      this.buildCreditSummary(orgId, record.membershipId),
+    ]);
+    return { ...this.toView(record), comments: comments.map(this.toCommentView), creditSummary };
+  }
+
+  /** Only a plain member can submit — see StaffCannotSubmitLoanApplicationError's doc comment. */
+  async create(orgId: string, caller: CallerContext, input: CreateLoanApplicationInput): Promise<LoanApplicationView> {
+    if (caller.roleKey !== 'member') {
+      throw new StaffCannotSubmitLoanApplicationError();
+    }
+    const record = await this.repository.create({
+      orgId,
+      membershipId: caller.membershipId,
+      requestedAmount: BigInt(input.requestedAmount),
+      purpose: input.purpose,
+    });
+    return this.toView(record);
+  }
+
+  async addComment(orgId: string, caller: CallerContext, id: string, body: string): Promise<LoanApplicationCommentRecord> {
+    await this.findOwnedOrThrow(orgId, caller, id);
+    return this.commentRepository.create(orgId, id, caller.userId, body);
+  }
+
+  /**
+   * Approval IS disbursement, in one step (plan decision): debit the member's
+   * member_loan account, credit the org's organisation_cash — cash leaves the
+   * org, the member's loan balance grows. Staff-only via RBAC (member never
+   * has update:LoanApplication); no guarantor check, no automated credit-score
+   * gate — the credit summary shown on GET :id is informational only.
+   */
+  async approve(orgId: string, caller: CallerContext, id: string, idempotencyKey: string, decisionReason?: string): Promise<LoanApplicationView> {
+    const application = await this.findOwnedOrThrow(orgId, caller, id);
+    if (application.status !== 'pending') {
+      // Same reasoning as PendingContributionsService.verify(): a same-key
+      // retry of an already-completed approve() must replay, not 409.
+      const existingTransaction = await this.ledgerService.findByIdempotencyKey(orgId, idempotencyKey);
+      if (existingTransaction && existingTransaction.id === application.resultingTransactionId) {
+        return this.toView(application);
+      }
+      throw new LoanApplicationNotPendingError(application.status);
+    }
+
+    const [loanAccount, cashAccount] = await Promise.all([
+      this.accountService.ensureMemberLoanAccount(orgId, application.membershipId),
+      this.accountService.ensureOrgLevelAccount(orgId, 'organisation_cash'),
+    ]);
+
+    const posted = await this.ledgerService.postTransaction({
+      orgId,
+      transactionType: 'loan_disbursement',
+      description: `Loan disbursed for application ${application.id}`,
+      idempotencyKey,
+      initiatedBy: caller.userId,
+      legs: [
+        { accountId: loanAccount.id, direction: 'debit', amount: application.requestedAmount },
+        { accountId: cashAccount.id, direction: 'credit', amount: application.requestedAmount },
+      ],
+    });
+
+    const updated = await this.repository.markApproved(id, caller.userId, posted.id, decisionReason);
+    return this.toView(updated);
+  }
+
+  async reject(orgId: string, caller: CallerContext, id: string, decisionReason: string): Promise<LoanApplicationView> {
+    const application = await this.findOwnedOrThrow(orgId, caller, id);
+    if (application.status !== 'pending') {
+      throw new LoanApplicationNotPendingError(application.status);
+    }
+    const updated = await this.repository.markRejected(id, caller.userId, decisionReason);
+    return this.toView(updated);
+  }
+
+  private async buildCreditSummary(orgId: string, membershipId: string): Promise<LoanApplicationDetailView['creditSummary']> {
+    const [account, joinedAt, verifiedCount, rejectedCount] = await Promise.all([
+      this.accountService.ensureMemberSavingsAccount(orgId, membershipId),
+      this.repository.findMembershipJoinedAt(membershipId),
+      this.repository.countPaymentClaimsByStatus(membershipId, 'verified'),
+      this.repository.countPaymentClaimsByStatus(membershipId, 'rejected'),
+    ]);
+    const balance = await this.accountService.getBalance(orgId, account.id);
+    const memberSinceDays = joinedAt ? Math.floor((Date.now() - joinedAt.getTime()) / (24 * 60 * 60 * 1000)) : 0;
+    return {
+      savingsBalance: bigintToSafeNumber(balance),
+      memberSinceDays,
+      verifiedContributionsCount: verifiedCount,
+      rejectedContributionsCount: rejectedCount,
+    };
+  }
+
+  /** A member can never see/act on another membership's application — 404s rather than 403s to avoid confirming existence. */
+  private async findOwnedOrThrow(orgId: string, caller: CallerContext, id: string): Promise<LoanApplicationRecord> {
+    const record = await this.repository.findById(orgId, id);
+    if (!record || (caller.roleKey === 'member' && record.membershipId !== caller.membershipId)) {
+      throw new LoanApplicationNotFoundError();
+    }
+    return record;
+  }
+
+  private toView = (record: LoanApplicationRecord): LoanApplicationView => ({
+    id: record.id,
+    orgId: record.orgId,
+    membershipId: record.membershipId,
+    requestedAmount: bigintToSafeNumber(record.requestedAmount),
+    purpose: record.purpose,
+    status: record.status,
+    decisionReason: record.decisionReason,
+    reviewedBy: record.reviewedByUserId,
+    reviewedAt: record.reviewedAt,
+    transactionId: record.resultingTransactionId,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  });
+
+  private toCommentView = (record: LoanApplicationCommentRecord) => ({
+    id: record.id,
+    authorUserId: record.authorUserId,
+    body: record.body,
+    createdAt: record.createdAt,
+  });
+}

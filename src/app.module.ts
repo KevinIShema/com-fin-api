@@ -27,6 +27,10 @@ import { PlatformStaffModule } from './modules/platform-staff/platform-staff.mod
 import { PlatformUsersModule } from './modules/platform-users/platform-users.module';
 import { AuditLogSearchModule } from './modules/audit-log/audit-log.module';
 import { PlatformDashboardModule } from './modules/platform-dashboard/platform-dashboard.module';
+import { ContributionSchedulesModule } from './modules/contribution-schedules/contribution-schedules.module';
+import { PendingContributionsModule } from './modules/pending-contributions/pending-contributions.module';
+import { StatementsModule } from './modules/statements/statements.module';
+import { LoanApplicationsModule } from './modules/loan-applications/loan-applications.module';
 
 @Module({
   imports: [
@@ -58,6 +62,10 @@ import { PlatformDashboardModule } from './modules/platform-dashboard/platform-d
     PlatformUsersModule,
     AuditLogSearchModule,
     PlatformDashboardModule,
+    ContributionSchedulesModule,
+    PendingContributionsModule,
+    StatementsModule,
+    LoanApplicationsModule,
   ],
   providers: [
     // Guards run in this order, before any interceptor: authenticate -> resolve

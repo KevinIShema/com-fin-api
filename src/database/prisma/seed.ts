@@ -44,6 +44,7 @@ const ALL_SUBJECT_ACTIONS: Record<string, string[]> = {
   attendance: ['create', 'read', 'update'],
   receipt: ['create', 'read'],
   payment_claim: ['create', 'read', 'update'],
+  loan_application: ['create', 'read', 'update'],
   audit_log: ['read'],
 };
 
@@ -73,6 +74,13 @@ const ROLE_PERMISSION_GRANTS: Record<(typeof ORG_ROLES)[number]['key'], string[]
     'payment_claim:create',
     'payment_claim:read',
     'payment_claim:update',
+    // No loan_application:create — unlike payment_claim, there is no
+    // officer-submitted loan path (LoanApplicationsService.create rejects any
+    // non-member caller: a staff account's tenant membershipId is actually
+    // its OrganisationStaff row, which the loan_application FK can't accept).
+    // Staff only review — comment/approve/reject.
+    'loan_application:read',
+    'loan_application:update',
     'audit_log:read',
   ],
   secretary: [
@@ -98,6 +106,8 @@ const ROLE_PERMISSION_GRANTS: Record<(typeof ORG_ROLES)[number]['key'], string[]
     'receipt:read',
     'payment_claim:create',
     'payment_claim:read',
+    'loan_application:create',
+    'loan_application:read',
   ],
 };
 

@@ -76,6 +76,19 @@ export class CaslAbilityFactory {
       grant({ can }, 'update', 'Meeting', { orgId: subject.orgId, finalizedAt: null });
     }
 
+    // A member's own claims/applications only — mirrors the LedgerEntry rule
+    // above. Like that rule, this condition is documentation of intent (and
+    // available for client-side ability serialization); RequiresPermissionGuard
+    // only checks the bare subject type (see assert-org-match.ts's doc comment),
+    // so the actual instance-scoped enforcement happens in the owning service
+    // (PendingContributionsService, LoanApplicationsService), which filters
+    // list/get queries and fixes create's membershipId from the tenant context
+    // rather than trusting the request body.
+    if (subject.roleKey === 'member') {
+      grant({ can }, ['read', 'create'], 'PaymentClaim', { orgId: subject.orgId, membershipId: subject.membershipId });
+      grant({ can }, ['read', 'create'], 'LoanApplication', { orgId: subject.orgId, membershipId: subject.membershipId });
+    }
+
     return build();
   }
 }

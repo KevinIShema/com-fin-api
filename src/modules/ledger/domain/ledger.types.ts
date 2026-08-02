@@ -2,7 +2,8 @@ export type AccountType =
   | 'member_savings'
   | 'rotation_pool'
   | 'organisation_cash'
-  | 'organisation_fee_income';
+  | 'organisation_fee_income'
+  | 'member_loan';
 
 export type NormalBalanceSide = 'debit' | 'credit';
 
@@ -11,7 +12,8 @@ export type TransactionType =
   | 'rotation_payout'
   | 'fee'
   | 'correction'
-  | 'manual_adjustment';
+  | 'manual_adjustment'
+  | 'loan_disbursement';
 
 export type EntryDirection = 'debit' | 'credit';
 

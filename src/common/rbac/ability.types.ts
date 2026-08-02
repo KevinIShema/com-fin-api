@@ -16,6 +16,7 @@ export type Subject =
   | 'Attendance'
   | 'Receipt'
   | 'PaymentClaim'
+  | 'LoanApplication'
   | 'AuditLog'
   | 'all';
 

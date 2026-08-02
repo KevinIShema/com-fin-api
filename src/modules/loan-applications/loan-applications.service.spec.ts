@@ -1,0 +1,234 @@
+import { mock, MockProxy } from 'jest-mock-extended';
+import { LoanApplicationsService } from './loan-applications.service';
+import { LoanApplicationRepository } from './repositories/loan-application.repository';
+import { LoanApplicationCommentRepository } from './repositories/loan-application-comment.repository';
+import { AccountService } from '../ledger/account.service';
+import { LedgerService } from '../ledger/ledger.service';
+import { LoanApplicationNotFoundError, LoanApplicationNotPendingError, StaffCannotSubmitLoanApplicationError } from './domain/loan-application.errors';
+import type { LoanApplicationRecord } from './domain/loan-application.types';
+import type { AccountRecord, PostedTransaction } from '../ledger/domain/ledger.types';
+
+describe('LoanApplicationsService', () => {
+  let repository: MockProxy<LoanApplicationRepository>;
+  let commentRepository: MockProxy<LoanApplicationCommentRepository>;
+  let accountService: MockProxy<AccountService>;
+  let ledgerService: MockProxy<LedgerService>;
+  let service: LoanApplicationsService;
+
+  const orgId = 'org-1';
+  const treasurer = { userId: 'user-treasurer', membershipId: 'staff-1', roleKey: 'treasurer' };
+  const orgAdmin = { userId: 'user-admin', membershipId: 'staff-2', roleKey: 'org_admin' };
+  const member = { userId: 'user-member', membershipId: 'membership-1', roleKey: 'member' };
+
+  const pendingApplication: LoanApplicationRecord = {
+    id: 'loan-1',
+    orgId,
+    membershipId: 'membership-1',
+    requestedAmount: 50000n,
+    purpose: 'School fees',
+    status: 'pending',
+    decisionReason: null,
+    reviewedByUserId: null,
+    reviewedAt: null,
+    resultingTransactionId: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  };
+
+  const loanAccount: AccountRecord = {
+    id: 'acct-loan',
+    orgId,
+    ownerMembershipId: 'membership-1',
+    accountType: 'member_loan',
+    normalBalanceSide: 'debit',
+    currency: 'RWF',
+    status: 'active',
+  };
+  const cashAccount: AccountRecord = {
+    id: 'acct-cash',
+    orgId,
+    ownerMembershipId: null,
+    accountType: 'organisation_cash',
+    normalBalanceSide: 'debit',
+    currency: 'RWF',
+    status: 'active',
+  };
+
+  beforeEach(() => {
+    repository = mock<LoanApplicationRepository>();
+    commentRepository = mock<LoanApplicationCommentRepository>();
+    accountService = mock<AccountService>();
+    ledgerService = mock<LedgerService>();
+    service = new LoanApplicationsService(repository, commentRepository, accountService, ledgerService);
+  });
+
+  describe('create', () => {
+    it('lets a member submit a loan application against their own membershipId', async () => {
+      repository.create.mockResolvedValue(pendingApplication);
+
+      const result = await service.create(orgId, member, { requestedAmount: 50000, purpose: 'School fees' });
+
+      expect(repository.create).toHaveBeenCalledWith({
+        orgId,
+        membershipId: member.membershipId,
+        requestedAmount: 50000n,
+        purpose: 'School fees',
+      });
+      expect(result.status).toBe('pending');
+    });
+
+    it('refuses a treasurer submitting a loan application (no officer-submitted path for loans)', async () => {
+      await expect(service.create(orgId, treasurer, { requestedAmount: 50000, purpose: 'x' })).rejects.toThrow(
+        StaffCannotSubmitLoanApplicationError,
+      );
+      expect(repository.create).not.toHaveBeenCalled();
+    });
+
+    it('refuses an org_admin submitting a loan application for the same reason', async () => {
+      await expect(service.create(orgId, orgAdmin, { requestedAmount: 50000, purpose: 'x' })).rejects.toThrow(
+        StaffCannotSubmitLoanApplicationError,
+      );
+    });
+  });
+
+  describe('approve', () => {
+    it('disburses via the ledger (debit member_loan, credit organisation_cash) and marks the application approved', async () => {
+      repository.findById.mockResolvedValue(pendingApplication);
+      accountService.ensureMemberLoanAccount.mockResolvedValue(loanAccount);
+      accountService.ensureOrgLevelAccount.mockResolvedValue(cashAccount);
+      const posted: PostedTransaction = {
+        id: 'txn-loan-1',
+        orgId,
+        transactionType: 'loan_disbursement',
+        description: null,
+        idempotencyKey: 'idem-approve-1',
+        initiatedBy: treasurer.userId,
+        occurredAt: new Date(),
+        legs: [],
+        replayed: false,
+      };
+      ledgerService.postTransaction.mockResolvedValue(posted);
+      repository.markApproved.mockResolvedValue({
+        ...pendingApplication,
+        status: 'approved',
+        resultingTransactionId: 'txn-loan-1',
+        reviewedByUserId: treasurer.userId,
+      });
+
+      const result = await service.approve(orgId, treasurer, 'loan-1', 'idem-approve-1', 'Looks good');
+
+      expect(ledgerService.postTransaction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          orgId,
+          transactionType: 'loan_disbursement',
+          idempotencyKey: 'idem-approve-1',
+          legs: [
+            { accountId: loanAccount.id, direction: 'debit', amount: 50000n },
+            { accountId: cashAccount.id, direction: 'credit', amount: 50000n },
+          ],
+        }),
+      );
+      expect(repository.markApproved).toHaveBeenCalledWith('loan-1', treasurer.userId, 'txn-loan-1', 'Looks good');
+      expect(result.status).toBe('approved');
+      expect(result.transactionId).toBe('txn-loan-1');
+    });
+
+    it('replays a same-key retry of an already-approved application instead of 409ing', async () => {
+      const approved = { ...pendingApplication, status: 'approved' as const, resultingTransactionId: 'txn-loan-1' };
+      repository.findById.mockResolvedValue(approved);
+      ledgerService.findByIdempotencyKey.mockResolvedValue({
+        id: 'txn-loan-1',
+        orgId,
+        transactionType: 'loan_disbursement',
+        description: null,
+        idempotencyKey: 'idem-approve-1',
+        initiatedBy: treasurer.userId,
+        occurredAt: new Date(),
+        legs: [],
+        replayed: true,
+      });
+
+      const result = await service.approve(orgId, treasurer, 'loan-1', 'idem-approve-1');
+
+      expect(result.status).toBe('approved');
+      expect(result.transactionId).toBe('txn-loan-1');
+      expect(repository.markApproved).not.toHaveBeenCalled();
+    });
+
+    it('refuses to approve an application that has already been decided', async () => {
+      repository.findById.mockResolvedValue({ ...pendingApplication, status: 'rejected' });
+
+      await expect(service.approve(orgId, treasurer, 'loan-1', 'idem-approve-1')).rejects.toThrow(LoanApplicationNotPendingError);
+      expect(ledgerService.postTransaction).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('reject', () => {
+    it('marks the application rejected without touching the ledger', async () => {
+      repository.findById.mockResolvedValue(pendingApplication);
+      repository.markRejected.mockResolvedValue({ ...pendingApplication, status: 'rejected', decisionReason: 'Amount too high' });
+
+      const result = await service.reject(orgId, treasurer, 'loan-1', 'Amount too high');
+
+      expect(ledgerService.postTransaction).not.toHaveBeenCalled();
+      expect(repository.markRejected).toHaveBeenCalledWith('loan-1', treasurer.userId, 'Amount too high');
+      expect(result.status).toBe('rejected');
+    });
+  });
+
+  describe('ownership scoping', () => {
+    it('404s a member trying to read another membership\'s application', async () => {
+      repository.findById.mockResolvedValue({ ...pendingApplication, membershipId: 'someone-elses-membership' });
+
+      await expect(service.get(orgId, member, 'loan-1')).rejects.toThrow(LoanApplicationNotFoundError);
+    });
+
+    it('scopes list() to the caller\'s own membershipId for a member', async () => {
+      repository.list.mockResolvedValue({ items: [], total: 0 });
+
+      await service.list(orgId, member, { page: 1, pageSize: 20 });
+
+      expect(repository.list).toHaveBeenCalledWith(orgId, { page: 1, pageSize: 20, membershipId: member.membershipId });
+    });
+  });
+
+  describe('addComment', () => {
+    it('lets the applying member comment on their own application', async () => {
+      repository.findById.mockResolvedValue(pendingApplication);
+      commentRepository.create.mockResolvedValue({ id: 'c1', orgId, loanApplicationId: 'loan-1', authorUserId: member.userId, body: 'ok', createdAt: new Date() });
+
+      await service.addComment(orgId, member, 'loan-1', 'ok');
+
+      expect(commentRepository.create).toHaveBeenCalledWith(orgId, 'loan-1', member.userId, 'ok');
+    });
+
+    it('lets staff comment on any application in their org', async () => {
+      repository.findById.mockResolvedValue(pendingApplication);
+      commentRepository.create.mockResolvedValue({ id: 'c2', orgId, loanApplicationId: 'loan-1', authorUserId: treasurer.userId, body: 'reply', createdAt: new Date() });
+
+      await service.addComment(orgId, treasurer, 'loan-1', 'reply');
+
+      expect(commentRepository.create).toHaveBeenCalledWith(orgId, 'loan-1', treasurer.userId, 'reply');
+    });
+  });
+
+  describe('get (credit summary)', () => {
+    it('builds an informational credit summary from savings balance, tenure, and past claim counts', async () => {
+      repository.findById.mockResolvedValue(pendingApplication);
+      commentRepository.listForApplication.mockResolvedValue([]);
+      const savingsAccount: AccountRecord = { ...loanAccount, id: 'acct-savings', accountType: 'member_savings', normalBalanceSide: 'credit' };
+      accountService.ensureMemberSavingsAccount.mockResolvedValue(savingsAccount);
+      accountService.getBalance.mockResolvedValue(15000n);
+      const joinedAt = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+      repository.findMembershipJoinedAt.mockResolvedValue(joinedAt);
+      repository.countPaymentClaimsByStatus.mockImplementation(async (_membershipId, status) => (status === 'verified' ? 4 : 1));
+
+      const result = await service.get(orgId, treasurer, 'loan-1');
+
+      expect(result.creditSummary.savingsBalance).toBe(15000);
+      expect(result.creditSummary.verifiedContributionsCount).toBe(4);
+      expect(result.creditSummary.rejectedContributionsCount).toBe(1);
+      expect(result.creditSummary.memberSinceDays).toBeGreaterThanOrEqual(29);
+    });
+  });
+});

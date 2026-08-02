@@ -10,53 +10,57 @@ datasource db {
 }
 
 model User {
-  id                       String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  email                    String?              @unique @db.Citext
-  phone                    String?              @unique
-  passwordHash             String               @map("password_hash")
-  fullName                 String               @map("full_name")
-  preferredLanguage        String               @default("rw") @map("preferred_language")
-  status                   String               @default("active")
-  createdAt                DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt                DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  auditLogEntries          AuditLog[]           @relation("AuditActor")
+  id                       String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email                    String?                  @unique @db.Citext
+  phone                    String?                  @unique
+  passwordHash             String                   @map("password_hash")
+  fullName                 String                   @map("full_name")
+  preferredLanguage        String                   @default("rw") @map("preferred_language")
+  status                   String                   @default("active")
+  createdAt                DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime                 @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  auditLogEntries          AuditLog[]               @relation("AuditActor")
+  loanApplicationComments  LoanApplicationComment[]
+  loanApplicationsReviewed LoanApplication[]        @relation("LoanApplicationReviewedBy")
   loginHistoryEntries      LoginHistory[]
   memberships              Membership[]
-  invitesSent              MembershipInvite[]   @relation("InviteInvitedBy")
-  organisationModulesSet   OrganisationModule[] @relation("ModuleEnabledBy")
+  invitesSent              MembershipInvite[]       @relation("InviteInvitedBy")
+  organisationModulesSet   OrganisationModule[]     @relation("ModuleEnabledBy")
   organisationStaff        OrganisationStaff?
-  paymentClaimsReviewed    PaymentClaim[]       @relation("PaymentClaimReviewedBy")
-  paymentClaimsSubmitted   PaymentClaim[]       @relation("PaymentClaimSubmittedBy")
+  paymentClaimsReviewed    PaymentClaim[]           @relation("PaymentClaimReviewedBy")
+  paymentClaimsSubmitted   PaymentClaim[]           @relation("PaymentClaimSubmittedBy")
   platformMembership       PlatformMembership?
-  rotationQueueActionsDone RotationQueue[]      @relation("RotationActionedBy")
-  initiatedTransactions    Transaction[]        @relation("TransactionInitiatedBy")
+  rotationQueueActionsDone RotationQueue[]          @relation("RotationActionedBy")
+  initiatedTransactions    Transaction[]            @relation("TransactionInitiatedBy")
 
   @@map("user")
 }
 
 model Organisation {
-  id                    String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name                  String
-  groupType             String                 @map("group_type")
-  district              String
-  currency              String                 @default("RWF")
-  defaultLanguage       String                 @default("rw") @map("default_language")
-  status                String                 @default("pending")
-  createdAt             DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt             DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  accounts              Account[]
-  auditLogEntries       AuditLog[]
-  contributionSchedules ContributionSchedule[]
-  ledgerEntries         LedgerEntry[]
-  meetings              Meeting[]
-  memberships           Membership[]
-  membershipInvites     MembershipInvite[]
-  organisationModules   OrganisationModule[]
-  organisationStaff     OrganisationStaff[]
-  paymentClaims         PaymentClaim[]
-  receipts              Receipt[]
-  rotationQueueEntries  RotationQueue[]
-  transactions          Transaction[]
+  id                      String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                    String
+  groupType               String                   @map("group_type")
+  district                String
+  currency                String                   @default("RWF")
+  defaultLanguage         String                   @default("rw") @map("default_language")
+  status                  String                   @default("pending")
+  createdAt               DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime                 @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  accounts                Account[]
+  auditLogEntries         AuditLog[]
+  contributionSchedules   ContributionSchedule[]
+  ledgerEntries           LedgerEntry[]
+  loanApplicationComments LoanApplicationComment[]
+  loanApplications        LoanApplication[]
+  meetings                Meeting[]
+  memberships             Membership[]
+  membershipInvites       MembershipInvite[]
+  organisationModules     OrganisationModule[]
+  organisationStaff       OrganisationStaff[]
+  paymentClaims           PaymentClaim[]
+  receipts                Receipt[]
+  rotationQueueEntries    RotationQueue[]
+  transactions            Transaction[]
 
   @@index([district])
   @@index([status])
@@ -184,6 +188,7 @@ model Membership {
   org                  Organisation       @relation(fields: [orgId], references: [id])
   role                 Role               @relation(fields: [roleId], references: [id])
   user                 User               @relation(fields: [userId], references: [id])
+  loanApplications     LoanApplication[]
   membershipInvitesFor MembershipInvite[] @relation("InviteResultingMembership")
   paymentClaims        PaymentClaim[]
   receiptsIssued       Receipt[]
@@ -214,20 +219,21 @@ model Account {
 }
 
 model Transaction {
-  id                   String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  orgId                String         @map("org_id") @db.Uuid
-  transactionType      String         @map("transaction_type")
-  description          String?
-  idempotencyKey       String         @map("idempotency_key")
-  initiatedBy          String         @map("initiated_by") @db.Uuid
-  occurredAt           DateTime       @default(now()) @map("occurred_at") @db.Timestamptz(6)
-  createdAt            DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
-  ledgerEntries        LedgerEntry[]
-  paymentClaimResultOf PaymentClaim?  @relation("PaymentClaimResultingTransaction")
-  receipts             Receipt[]
-  rotationQueuePayout  RotationQueue? @relation("RotationPayoutTransaction")
-  initiator            User           @relation("TransactionInitiatedBy", fields: [initiatedBy], references: [id])
-  org                  Organisation   @relation(fields: [orgId], references: [id])
+  id                      String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                   String           @map("org_id") @db.Uuid
+  transactionType         String           @map("transaction_type")
+  description             String?
+  idempotencyKey          String           @map("idempotency_key")
+  initiatedBy             String           @map("initiated_by") @db.Uuid
+  occurredAt              DateTime         @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  createdAt               DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  ledgerEntries           LedgerEntry[]
+  loanApplicationResultOf LoanApplication? @relation("LoanApplicationResultingTransaction")
+  paymentClaimResultOf    PaymentClaim?    @relation("PaymentClaimResultingTransaction")
+  receipts                Receipt[]
+  rotationQueuePayout     RotationQueue?   @relation("RotationPayoutTransaction")
+  initiator               User             @relation("TransactionInitiatedBy", fields: [initiatedBy], references: [id])
+  org                     Organisation     @relation(fields: [orgId], references: [id])
 
   @@unique([orgId, idempotencyKey])
   @@index([orgId, occurredAt])
@@ -443,6 +449,13 @@ model PaymentClaim {
   claimedAmount          BigInt                @map("claimed_amount")
   method                 String
   reference              String?
+  /// The member's own message describing what they paid — surfaced on both the
+  /// officer-recorded and member-claimed write paths (never written by verify/reject).
+  notes                  String?
+  /// Record-side idempotency (distinct from the ledger's own idempotency key on
+  /// `transaction`, set only once a claim is verified) — prevents a network retry
+  /// of record/claim from creating a duplicate pending claim.
+  idempotencyKey         String?               @map("idempotency_key")
   status                 String                @default("pending")
   submittedByUserId      String                @map("submitted_by_user_id") @db.Uuid
   reviewedByUserId       String?               @map("reviewed_by_user_id") @db.Uuid
@@ -458,6 +471,54 @@ model PaymentClaim {
   reviewedByUser         User?                 @relation("PaymentClaimReviewedBy", fields: [reviewedByUserId], references: [id])
   submittedByUser        User                  @relation("PaymentClaimSubmittedBy", fields: [submittedByUserId], references: [id])
 
+  @@unique([orgId, idempotencyKey])
   @@index([orgId, status])
   @@map("payment_claim")
+}
+
+/// Not in the documented schema — added per this build's own decision, following
+/// PaymentClaim's own pattern: a "letter" the member submits, an open thread with
+/// staff, and a single approve/reject decision. Approval IS disbursement (one
+/// step) — approve calls LedgerService.postTransaction() the same way verify does
+/// for PaymentClaim. No guarantor requirement, no automated credit-score gate —
+/// staff always makes the actual call (see the loan-applications milestone plan).
+model LoanApplication {
+  id                     String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                  String                   @map("org_id") @db.Uuid
+  membershipId           String                   @map("membership_id") @db.Uuid
+  requestedAmount        BigInt                   @map("requested_amount")
+  purpose                String
+  status                 String                   @default("pending")
+  decisionReason         String?                  @map("decision_reason")
+  reviewedByUserId       String?                  @map("reviewed_by_user_id") @db.Uuid
+  reviewedAt             DateTime?                @map("reviewed_at") @db.Timestamptz(6)
+  resultingTransactionId String?                  @unique @map("resulting_transaction_id") @db.Uuid
+  createdAt              DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime                 @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  comments               LoanApplicationComment[]
+  membership             Membership               @relation(fields: [membershipId], references: [id])
+  org                    Organisation             @relation(fields: [orgId], references: [id])
+  resultingTransaction   Transaction?             @relation("LoanApplicationResultingTransaction", fields: [resultingTransactionId], references: [id])
+  reviewedByUser         User?                    @relation("LoanApplicationReviewedBy", fields: [reviewedByUserId], references: [id])
+
+  @@index([orgId, status])
+  @@map("loan_application")
+}
+
+/// Append-only comment thread on a LoanApplication — either the applying member
+/// or reviewing staff can post; nothing here is ever edited or deleted, mirroring
+/// the ledger's own append-only discipline for the same auditability reasons.
+model LoanApplicationComment {
+  id                String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId             String          @map("org_id") @db.Uuid
+  loanApplicationId String          @map("loan_application_id") @db.Uuid
+  authorUserId      String          @map("author_user_id") @db.Uuid
+  body              String
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  authorUser        User            @relation(fields: [authorUserId], references: [id])
+  loanApplication   LoanApplication @relation(fields: [loanApplicationId], references: [id])
+  org               Organisation    @relation(fields: [orgId], references: [id])
+
+  @@index([loanApplicationId, createdAt])
+  @@map("loan_application_comment")
 }
