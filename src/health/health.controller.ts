@@ -1,6 +1,7 @@
 import { Controller, Get } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { ConfigService } from '@nestjs/config';
+import { SkipThrottle } from '@nestjs/throttler';
 import {
   HealthCheck,
   HealthCheckResult,
@@ -13,6 +14,15 @@ import { PrismaService } from '../common/prisma/prisma.service';
 import { PlatformBypassPrismaService } from '../common/prisma/platform-bypass-prisma.service';
 import type { AppConfig } from '../config/configuration';
 
+/**
+ * Health/observability endpoints are exempt from ThrottlerGuard (global,
+ * first in the guard chain — see app.module.ts) entirely. A monitoring or
+ * uptime-check service polling /health/liveness on its own schedule has
+ * nothing to do with the login-brute-force protection the throttler exists
+ * for, and getting 429'd here would produce false "unhealthy" alerts against
+ * a perfectly healthy instance.
+ */
+@SkipThrottle()
 @ApiTags('health')
 @Controller('health')
 export class HealthController {

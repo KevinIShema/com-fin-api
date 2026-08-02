@@ -33,12 +33,15 @@ function genReqId(req: IncomingMessage, res: ServerResponse): string {
  * pipeline; by the time a request-completed log line is emitted, both have
  * already run, so these are reliably present when applicable (both are
  * undefined for public/unauthenticated routes — pino simply omits undefined
- * props rather than logging `null`).
+ * props rather than logging `null`). `req.ip` is Express's own resolved
+ * client IP — correct only because main.ts sets `trust proxy` so it's
+ * parsed from X-Forwarded-For instead of resolving to Vercel's proxy itself.
  */
-function customProps(req: IncomingMessage & { user?: { id: string }; tenant?: { orgId: string } }) {
+function customProps(req: IncomingMessage & { ip?: string; user?: { id: string }; tenant?: { orgId: string } }) {
   return {
     userId: req.user?.id,
     orgId: req.tenant?.orgId,
+    ip: req.ip,
     userAgent: req.headers['user-agent'],
   };
 }
