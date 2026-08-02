@@ -1,7 +1,8 @@
-import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { Request, Response } from 'express';
-import type { Logger } from 'nestjs-pino';
+import type { Logger as PinoLogger } from 'nestjs-pino';
 import { deriveCodeFromClassName, ERROR_CODES } from './error-codes.constants';
 
 /**
@@ -25,7 +26,16 @@ export interface ErrorEnvelope {
   };
 }
 
-type RequestWithLogger = Request & { id: string; log: Logger };
+// `id`/`log` are only guaranteed once nestjs-pino's request middleware has
+// run. A request that fails upstream of that — e.g. rejected by the CORS
+// middleware in main.ts, which is wired ahead of Nest's own module
+// middleware — reaches this filter with neither set. Never assume either is
+// present; that assumption is exactly what caused an unhandled rejection in
+// production (this filter crashing on `request.log.error(...)` for a
+// disallowed-origin request, instead of returning a normal error response).
+type RequestWithLogger = Request & { id?: string; log?: PinoLogger };
+
+const fallbackLogger = new Logger('AllExceptionsFilter');
 
 const FIXED_EXCEPTION_CODES: Record<string, string> = {
   UnauthorizedException: ERROR_CODES.AUTH_UNAUTHORIZED,
@@ -41,19 +51,27 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<RequestWithLogger>();
-    const requestId = request.id;
+    // Falls back to a freshly minted ID only when nestjs-pino's middleware
+    // never ran for this request (see RequestWithLogger's doc comment) — the
+    // normal case is always request.id, minted once by genReqId
+    // (config/logger.config.ts) and never duplicated.
+    const requestId = request.id ?? randomUUID();
 
     const { statusCode, code, message, details, logDetail } = this.resolve(exception);
 
-    // Log through the request's own pino logger (request.log), not a fresh
-    // `new Logger()` instance — this is what attaches requestId/userId/orgId/
-    // ip/userAgent (config/logger.config.ts's customProps) automatically to
-    // the error log line, the same way every other log line for this request
-    // gets them, instead of a second, uncorrelated logging path.
+    // Prefer the request's own pino logger (request.log) — it's what attaches
+    // requestId/userId/orgId/ip/userAgent (config/logger.config.ts's
+    // customProps) automatically to the error log line, the same way every
+    // other log line for this request gets them. Fall back to a plain Nest
+    // Logger when request.log isn't there (see RequestWithLogger's doc
+    // comment) rather than assuming it always is — that assumption is what
+    // caused an unhandled rejection in production.
     if (statusCode >= HttpStatus.INTERNAL_SERVER_ERROR) {
-      request.log.error({ err: exception, code, requestId, detail: logDetail }, message);
+      if (request.log) request.log.error({ err: exception, code, requestId, detail: logDetail }, message);
+      else fallbackLogger.error({ code, requestId, detail: logDetail, message }, exception instanceof Error ? exception.stack : undefined);
     } else {
-      request.log.warn({ code, requestId, detail: logDetail }, message);
+      if (request.log) request.log.warn({ code, requestId, detail: logDetail }, message);
+      else fallbackLogger.warn({ code, requestId, detail: logDetail, message });
     }
 
     const envelope: ErrorEnvelope = {

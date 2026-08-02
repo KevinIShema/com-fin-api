@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
-import { Logger as NestLogger, ValidationPipe, VersioningType } from '@nestjs/common';
+import { ForbiddenException, Logger as NestLogger, ValidationPipe, VersioningType } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
@@ -30,7 +30,13 @@ function buildCorsOriginCheck(config: ConfigService<AppConfig, true>) {
     if (!origin) return callback(null, true);
     if (explicitOrigins.includes(origin)) return callback(null, true);
     if (isDev && LOCALHOST_ORIGIN.test(origin)) return callback(null, true);
-    callback(new Error(`Origin ${origin} is not allowed by CORS.`));
+    // A plain Error here reaches AllExceptionsFilter as a non-HttpException,
+    // which maps to a generic 500 — indistinguishable from a real server
+    // fault. ForbiddenException (still just an Error subclass, so `cors`'s
+    // callback(err) contract doesn't care) gives a proper 403/FORBIDDEN
+    // instead, so a CORS misconfiguration is immediately identifiable from
+    // the client side instead of looking like a backend crash.
+    callback(new ForbiddenException(`Origin ${origin} is not allowed by CORS.`));
   };
 }
 
