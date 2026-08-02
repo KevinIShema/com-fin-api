@@ -84,7 +84,13 @@ async function bootstrap() {
   app.set('trust proxy', 1);
   app.use(helmet());
   app.use(compression());
-  app.enableCors({ origin: buildCorsOriginCheck(config), credentials: true });
+  const strictCors = process.env.STRICT_CORS === 'true';
+
+  app.enableCors({
+    origin: strictCors ? buildCorsOriginCheck(config) : true,
+    credentials: true,
+  });
+  
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
   app.setGlobalPrefix(config.get('globalPrefix', { infer: true }));
   app.useGlobalFilters(new AllExceptionsFilter());
