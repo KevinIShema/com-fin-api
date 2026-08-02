@@ -58,7 +58,7 @@ export class ContributionSchedulesController {
     try {
       return await this.service.get(orgId, scheduleId);
     } catch (err) {
-      if (err instanceof ContributionScheduleNotFoundError) throw new NotFoundException(err.message);
+      if (err instanceof ContributionScheduleNotFoundError) throw new NotFoundException(err.message, { cause: err });
       throw err;
     }
   }

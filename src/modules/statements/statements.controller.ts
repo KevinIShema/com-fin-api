@@ -29,7 +29,7 @@ export class StatementsController {
     try {
       return await this.service.generate(orgId, tenant, dto);
     } catch (err) {
-      if (err instanceof StatementAccessDeniedError) throw new ForbiddenException(err.message);
+      if (err instanceof StatementAccessDeniedError) throw new ForbiddenException(err.message, { cause: err });
       throw err;
     }
   }

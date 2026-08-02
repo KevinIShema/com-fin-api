@@ -11,6 +11,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import type { Request } from 'express';
+import { Throttle } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiCreatedResponse, ApiOkResponse, ApiTags, ApiUnauthorizedResponse } from '@nestjs/swagger';
 import { Public } from '../../common/auth/decorators/public.decorator';
 import { CurrentUser } from '../../common/auth/decorators/current-user.decorator';
@@ -44,8 +45,8 @@ export class AuthController {
     try {
       return this.toResponse(await this.authService.register(dto));
     } catch (err) {
-      if (err instanceof AccountAlreadyExistsError) throw new ConflictException(err.message);
-      if (err instanceof EmailOrPhoneRequiredError) throw new ConflictException(err.message);
+      if (err instanceof AccountAlreadyExistsError) throw new ConflictException(err.message, { cause: err });
+      if (err instanceof EmailOrPhoneRequiredError) throw new ConflictException(err.message, { cause: err });
       throw err;
     }
   }
@@ -53,6 +54,10 @@ export class AuthController {
   @Public()
   @Post('login')
   @HttpCode(HttpStatus.OK)
+  // Stricter than the global default (see throttler.config.ts) — this is the
+  // actual brute-force target, so it gets its own tighter override rather
+  // than relying on the limit sized for ordinary traffic across every route.
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @ApiOkResponse({ type: AuthResponseDto })
   @ApiUnauthorizedResponse()
   async login(@Body() dto: LoginDto, @Req() req: Request): Promise<AuthResponseDto> {
@@ -65,7 +70,7 @@ export class AuthController {
         throw new UnauthorizedException('Invalid credentials.');
       }
       if (err instanceof StaffMustUseEmailError) {
-        throw new UnauthorizedException(err.message);
+        throw new UnauthorizedException(err.message, { cause: err });
       }
       throw err;
     }
@@ -137,7 +142,7 @@ export class AuthController {
     try {
       return await this.authService.selectOrganisation(userId, orgId);
     } catch (err) {
-      if (err instanceof NoActiveMembershipError) throw new ForbiddenException(err.message);
+      if (err instanceof NoActiveMembershipError) throw new ForbiddenException(err.message, { cause: err });
       throw err;
     }
   }

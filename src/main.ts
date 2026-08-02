@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
-import { ValidationPipe, VersioningType } from '@nestjs/common';
+import { Logger as NestLogger, ValidationPipe, VersioningType } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
@@ -38,6 +38,12 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule, { bufferLogs: true });
   const config = app.get(ConfigService<AppConfig, true>);
 
+  // Without this, Nest never fires OnModuleDestroy on SIGTERM, so
+  // PrismaService/PlatformBypassPrismaService never $disconnect() on a
+  // graceful platform shutdown/restart — connection-pool exhaustion risk,
+  // worse on serverless where instances cycle constantly.
+  app.enableShutdownHooks();
+
   app.useLogger(app.get(Logger));
   app.use(helmet());
   app.use(compression());
@@ -71,6 +77,21 @@ async function bootstrap() {
 
   const port = config.get('port', { infer: true });
   await app.listen(port);
+
+  // A healthy boot previously logged nothing beyond Nest's default terse
+  // "successfully started" line — no confirmation of which config values
+  // actually loaded. DB connectivity is already confirmed separately by
+  // PrismaService/PlatformBypassPrismaService's own onModuleInit logs; this
+  // line is the rest of what "did this boot with the config I expect" needs
+  // — one grep-able summary instead of piecing it together from silence.
+  const corsOrigins = config.get('corsOrigins', { infer: true });
+  const throttle = config.get('throttle', { infer: true });
+  new NestLogger('Bootstrap').log(
+    `com-fin-api v${config.get('version', { infer: true }).number} listening on port ${port} ` +
+      `[env=${config.get('env', { infer: true })}, prefix=${config.get('globalPrefix', { infer: true })}, ` +
+      `corsOrigins=${corsOrigins.length ? corsOrigins.join(',') : '(localhost only)'}, ` +
+      `throttle=${throttle.limit}/${throttle.ttlMs}ms, jwtConfigured=true]`,
+  );
 }
 
 bootstrap();

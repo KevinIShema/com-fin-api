@@ -62,7 +62,7 @@ export class MembershipsController {
     try {
       return await this.membershipsService.getProfile(orgId, membershipId);
     } catch (err) {
-      if (err instanceof MembershipNotFoundError) throw new NotFoundException(err.message);
+      if (err instanceof MembershipNotFoundError) throw new NotFoundException(err.message, { cause: err });
       throw err;
     }
   }
@@ -81,9 +81,9 @@ export class MembershipsController {
       const result = await this.membershipsService.register(orgId, dto);
       return { ...result.membership, temporaryPassword: result.temporaryPassword };
     } catch (err) {
-      if (err instanceof MemberIdentifierAlreadyInUseError) throw new ConflictException(err.message);
-      if (err instanceof InvalidRoleKeyError) throw new ConflictException(err.message);
-      if (err instanceof StaffEmailRequiredError) throw new ConflictException(err.message);
+      if (err instanceof MemberIdentifierAlreadyInUseError) throw new ConflictException(err.message, { cause: err });
+      if (err instanceof InvalidRoleKeyError) throw new ConflictException(err.message, { cause: err });
+      if (err instanceof StaffEmailRequiredError) throw new ConflictException(err.message, { cause: err });
       throw err;
     }
   }
@@ -101,11 +101,11 @@ export class MembershipsController {
     try {
       return await this.membershipsService.invite(orgId, dto.identifier, dto.roleKey);
     } catch (err) {
-      if (err instanceof MemberIdentifierNotFoundError) throw new NotFoundException(err.message);
-      if (err instanceof MembershipAlreadyExistsError) throw new ConflictException(err.message);
-      if (err instanceof InvalidRoleKeyError) throw new ConflictException(err.message);
-      if (err instanceof StaffEmailRequiredError) throw new ConflictException(err.message);
-      if (err instanceof StaffAlreadyAssignedElsewhereError) throw new ConflictException(err.message);
+      if (err instanceof MemberIdentifierNotFoundError) throw new NotFoundException(err.message, { cause: err });
+      if (err instanceof MembershipAlreadyExistsError) throw new ConflictException(err.message, { cause: err });
+      if (err instanceof InvalidRoleKeyError) throw new ConflictException(err.message, { cause: err });
+      if (err instanceof StaffEmailRequiredError) throw new ConflictException(err.message, { cause: err });
+      if (err instanceof StaffAlreadyAssignedElsewhereError) throw new ConflictException(err.message, { cause: err });
       throw err;
     }
   }
@@ -164,9 +164,9 @@ export class MembershipsController {
     try {
       return await this.membershipsService.transfer(orgId, membershipId, dto.toOrgId, dto.roleKey);
     } catch (err) {
-      if (err instanceof MembershipNotFoundError) throw new NotFoundException(err.message);
-      if (err instanceof InvalidRoleKeyError) throw new ConflictException(err.message);
-      if (err instanceof StaffAlreadyAssignedElsewhereError) throw new ConflictException(err.message);
+      if (err instanceof MembershipNotFoundError) throw new NotFoundException(err.message, { cause: err });
+      if (err instanceof InvalidRoleKeyError) throw new ConflictException(err.message, { cause: err });
+      if (err instanceof StaffAlreadyAssignedElsewhereError) throw new ConflictException(err.message, { cause: err });
       throw err;
     }
   }
@@ -179,7 +179,7 @@ export class MembershipsController {
     try {
       return await this.membershipsService.setStatus(orgId, membershipId, status);
     } catch (err) {
-      if (err instanceof MembershipNotFoundError) throw new NotFoundException(err.message);
+      if (err instanceof MembershipNotFoundError) throw new NotFoundException(err.message, { cause: err });
       throw err;
     }
   }

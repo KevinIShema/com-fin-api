@@ -74,7 +74,7 @@ export class OrganisationsController {
       });
       return { ...result.organisation, foundingAdminTemporaryPassword: result.foundingAdminTemporaryPassword };
     } catch (err) {
-      if (err instanceof FoundingAdminAlreadyExistsError) throw new ConflictException(err.message);
+      if (err instanceof FoundingAdminAlreadyExistsError) throw new ConflictException(err.message, { cause: err });
       throw err;
     }
   }
@@ -92,8 +92,8 @@ export class OrganisationsController {
         memberships: user.memberships,
       });
     } catch (err) {
-      if (err instanceof OrganisationAccessDeniedError) throw new ForbiddenException(err.message);
-      if (err instanceof OrganisationNotFoundError) throw new NotFoundException(err.message);
+      if (err instanceof OrganisationAccessDeniedError) throw new ForbiddenException(err.message, { cause: err });
+      if (err instanceof OrganisationNotFoundError) throw new NotFoundException(err.message, { cause: err });
       throw err;
     }
   }
@@ -209,8 +209,8 @@ export class OrganisationsController {
     try {
       return await fn();
     } catch (err) {
-      if (err instanceof OrganisationNotFoundError) throw new NotFoundException(err.message);
-      if (err instanceof InvalidOrganisationTransitionError) throw new ConflictException(err.message);
+      if (err instanceof OrganisationNotFoundError) throw new NotFoundException(err.message, { cause: err });
+      if (err instanceof InvalidOrganisationTransitionError) throw new ConflictException(err.message, { cause: err });
       throw err;
     }
   }

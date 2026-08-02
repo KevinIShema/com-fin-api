@@ -50,9 +50,9 @@ export class PlatformStaffController {
       });
       return staffMember;
     } catch (err) {
-      if (err instanceof PlatformStaffIdentifierNotFoundError) throw new NotFoundException(err.message);
-      if (err instanceof InvalidPlatformRoleKeyError) throw new ConflictException(err.message);
-      if (err instanceof PlatformStaffEmailRequiredError) throw new ConflictException(err.message);
+      if (err instanceof PlatformStaffIdentifierNotFoundError) throw new NotFoundException(err.message, { cause: err });
+      if (err instanceof InvalidPlatformRoleKeyError) throw new ConflictException(err.message, { cause: err });
+      if (err instanceof PlatformStaffEmailRequiredError) throw new ConflictException(err.message, { cause: err });
       throw err;
     }
   }
@@ -76,8 +76,8 @@ export class PlatformStaffController {
       });
       return staffMember;
     } catch (err) {
-      if (err instanceof PlatformStaffNotFoundError) throw new NotFoundException(err.message);
-      if (err instanceof InvalidPlatformRoleKeyError) throw new ConflictException(err.message);
+      if (err instanceof PlatformStaffNotFoundError) throw new NotFoundException(err.message, { cause: err });
+      if (err instanceof InvalidPlatformRoleKeyError) throw new ConflictException(err.message, { cause: err });
       throw err;
     }
   }
@@ -96,7 +96,7 @@ export class PlatformStaffController {
         metadata: null,
       });
     } catch (err) {
-      if (err instanceof PlatformStaffNotFoundError) throw new NotFoundException(err.message);
+      if (err instanceof PlatformStaffNotFoundError) throw new NotFoundException(err.message, { cause: err });
       throw err;
     }
   }

@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import {
   CallHandler,
   ExecutionContext,
@@ -47,7 +46,7 @@ export class TenancyInterceptor implements NestInterceptor {
 
     const request = context
       .switchToHttp()
-      .getRequest<Request & { tenant?: TenantRequestContext; user?: AuthenticatedUser }>();
+      .getRequest<Request & { id: string; tenant?: TenantRequestContext; user?: AuthenticatedUser }>();
     const tenant = request.tenant;
     if (!tenant) {
       throw new InternalServerErrorException(
@@ -55,7 +54,13 @@ export class TenancyInterceptor implements NestInterceptor {
           'interceptor for every route not marked @Public()/@SkipOrgContext().',
       );
     }
-    const requestId = (request.headers['x-request-id'] as string) ?? randomUUID();
+    // request.id is minted exactly once, by pino-http's genReqId (see
+    // config/logger.config.ts) — the same ID that tags every structured log
+    // line for this request and, via AllExceptionsFilter, any error envelope
+    // it produces. Never mint a second ID here; that was the bug this
+    // replaced (an independent randomUUID() fallback that never matched what
+    // was actually logged for the request).
+    const requestId = request.id;
     const userId = request.user?.id;
     if (!userId) {
       throw new InternalServerErrorException('TenancyInterceptor ran without request.user set (JwtAuthGuard must run first).');

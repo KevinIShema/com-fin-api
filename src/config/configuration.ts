@@ -1,3 +1,17 @@
+import { PAGINATION_DEFAULTS } from '../common/pagination/pagination.constants';
+import { version as packageVersion } from '../../package.json';
+
+/**
+ * The one place `process.env` is read in the entire app (the only sanctioned
+ * exception is src/database/prisma/seed.ts, a standalone CLI script that runs
+ * outside the Nest DI container and structurally cannot inject ConfigService).
+ * Every other file gets its configuration exclusively through
+ * `ConfigService<AppConfig, true>` — never `process.env` directly. This
+ * function only runs after validation.schema.ts has already confirmed every
+ * required key is present, so the `?? ''` fallbacks below are unreachable for
+ * required keys in practice; they exist only to satisfy TypeScript, since Joi
+ * validates the raw process.env object, not this typed shape.
+ */
 export interface AppConfig {
   env: string;
   port: number;
@@ -8,27 +22,26 @@ export interface AppConfig {
     migrateUrl: string;
     platformBypassUrl: string;
   };
-  redis: {
-    url: string;
-  };
   jwt: {
     accessSecret: string;
     accessTtl: string;
     refreshSecret: string;
     refreshTtl: string;
   };
-  storage: {
-    driver: 'local' | 's3';
-    localRoot: string;
-    s3: {
-      bucket: string;
-      region: string;
-      endpoint: string;
-      accessKeyId: string;
-      secretAccessKey: string;
-    };
+  throttle: {
+    ttlMs: number;
+    limit: number;
+  };
+  pagination: {
+    defaultPage: number;
+    defaultPageSize: number;
+    maxPageSize: number;
   };
   logLevel: string;
+  version: {
+    number: string;
+    commit: string | null;
+  };
 }
 
 export default (): AppConfig => ({
@@ -41,25 +54,33 @@ export default (): AppConfig => ({
     migrateUrl: process.env.DATABASE_MIGRATE_URL ?? '',
     platformBypassUrl: process.env.DATABASE_PLATFORM_BYPASS_URL ?? '',
   },
-  redis: {
-    url: process.env.REDIS_URL ?? 'redis://localhost:6379',
-  },
   jwt: {
     accessSecret: process.env.JWT_ACCESS_SECRET ?? '',
     accessTtl: process.env.JWT_ACCESS_TTL ?? '15m',
     refreshSecret: process.env.JWT_REFRESH_SECRET ?? '',
     refreshTtl: process.env.JWT_REFRESH_TTL ?? '30d',
   },
-  storage: {
-    driver: (process.env.STORAGE_DRIVER as 'local' | 's3') ?? 'local',
-    localRoot: process.env.STORAGE_LOCAL_ROOT ?? './var/storage',
-    s3: {
-      bucket: process.env.STORAGE_S3_BUCKET ?? '',
-      region: process.env.STORAGE_S3_REGION ?? '',
-      endpoint: process.env.STORAGE_S3_ENDPOINT ?? '',
-      accessKeyId: process.env.STORAGE_S3_ACCESS_KEY_ID ?? '',
-      secretAccessKey: process.env.STORAGE_S3_SECRET_ACCESS_KEY ?? '',
-    },
+  throttle: {
+    ttlMs: parseInt(process.env.THROTTLE_TTL ?? '60000', 10),
+    limit: parseInt(process.env.THROTTLE_LIMIT ?? '10', 10),
+  },
+  // Not read live per-request (see common/pagination/pagination-query.dto.ts —
+  // class-validator decorator defaults must be static values, evaluated once
+  // at class-definition time, not through an injected ConfigService), but
+  // still sourced from this one config module rather than a magic number
+  // sitting directly in the DTO.
+  pagination: {
+    defaultPage: PAGINATION_DEFAULTS.defaultPage,
+    defaultPageSize: PAGINATION_DEFAULTS.defaultPageSize,
+    maxPageSize: PAGINATION_DEFAULTS.maxPageSize,
   },
   logLevel: process.env.LOG_LEVEL ?? 'info',
+  // VERCEL_GIT_COMMIT_SHA is injected automatically by Vercel's build system —
+  // no new env var to declare/document, and it's absent (null) in local dev,
+  // which is expected, not an error (not declared in validation.schema.ts:
+  // it's platform metadata, not something the app needs to function).
+  version: {
+    number: packageVersion,
+    commit: process.env.VERCEL_GIT_COMMIT_SHA ?? null,
+  },
 });

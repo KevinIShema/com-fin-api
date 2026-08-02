@@ -93,7 +93,7 @@ export class PlatformUsersController {
     try {
       return await fn();
     } catch (err) {
-      if (err instanceof PlatformUserNotFoundError) throw new NotFoundException(err.message);
+      if (err instanceof PlatformUserNotFoundError) throw new NotFoundException(err.message, { cause: err });
       throw err;
     }
   }

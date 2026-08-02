@@ -121,9 +121,9 @@ export class PendingContributionsController {
     try {
       return await fn();
     } catch (err) {
-      if (err instanceof PaymentClaimNotFoundError) throw new NotFoundException(err.message);
-      if (err instanceof PaymentClaimNotPendingError) throw new ConflictException(err.message);
-      if (err instanceof ClaimMembershipMismatchError) throw new ForbiddenException(err.message);
+      if (err instanceof PaymentClaimNotFoundError) throw new NotFoundException(err.message, { cause: err });
+      if (err instanceof PaymentClaimNotPendingError) throw new ConflictException(err.message, { cause: err });
+      if (err instanceof ClaimMembershipMismatchError) throw new ForbiddenException(err.message, { cause: err });
       throw err;
     }
   }

@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "com-fin-admin",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "C:\\Users\\Keshy\\com-fin-admin", "run", "dev"],
+      "port": 3000
+    }
+  ]
+}

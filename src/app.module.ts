@@ -1,8 +1,13 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { ConfigService } from '@nestjs/config';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { LoggerModule } from 'nestjs-pino';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { ConfigModule } from './config/config.module';
+import { loggerConfigFactory } from './config/logger.config';
+import { throttlerConfigFactory } from './common/throttler/throttler.config';
+import type { AppConfig } from './config/configuration';
 import { PrismaModule } from './common/prisma/prisma.module';
 import { TenancyModule } from './common/tenancy/tenancy.module';
 import { CommonAuthModule } from './common/auth/common-auth.module';
@@ -38,12 +43,12 @@ import { LoanApplicationsModule } from './modules/loan-applications/loan-applica
     // order below, which is controlled explicitly by the providers array) ---
     ConfigModule,
     LoggerModule.forRootAsync({
-      useFactory: () => ({
-        pinoHttp: {
-          level: process.env.LOG_LEVEL ?? 'info',
-          transport: process.env.NODE_ENV !== 'production' ? { target: 'pino-pretty' } : undefined,
-        },
-      }),
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<AppConfig, true>) => loggerConfigFactory(config),
+    }),
+    ThrottlerModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<AppConfig, true>) => throttlerConfigFactory(config),
     }),
     EventEmitterModule.forRoot(),
     PrismaModule,
@@ -68,11 +73,16 @@ import { LoanApplicationsModule } from './modules/loan-applications/loan-applica
     LoanApplicationsModule,
   ],
   providers: [
-    // Guards run in this order, before any interceptor: authenticate -> resolve
-    // org -> gate on org being active/approved -> gate on module enablement ->
-    // gate on permission. Each guard is a no-op (returns true) for routes that
-    // don't declare its relevant metadata (or, for OrganisationActiveGuard, for
-    // platform-role callers — see its own doc comment).
+    // Guards run in this order, before any interceptor: throttle -> authenticate
+    // -> resolve org -> gate on org being active/approved -> gate on module
+    // enablement -> gate on permission. ThrottlerGuard runs first, deliberately
+    // ahead of everything else, so a flood is rejected on a cheap in-memory
+    // counter check before any guard does auth verification or a DB round-trip
+    // (OrganisationActiveGuard, RequiresPermissionGuard) on its behalf. Every
+    // other guard is a no-op (returns true) for routes that don't declare its
+    // relevant metadata (or, for OrganisationActiveGuard, for platform-role
+    // callers — see its own doc comment).
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RequiresPlatformRoleGuard },
     { provide: APP_GUARD, useClass: OrgSelectedGuard },

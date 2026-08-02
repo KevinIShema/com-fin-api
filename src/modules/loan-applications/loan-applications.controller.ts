@@ -140,9 +140,9 @@ export class LoanApplicationsController {
     try {
       return await fn();
     } catch (err) {
-      if (err instanceof LoanApplicationNotFoundError) throw new NotFoundException(err.message);
-      if (err instanceof LoanApplicationNotPendingError) throw new ConflictException(err.message);
-      if (err instanceof StaffCannotSubmitLoanApplicationError) throw new ForbiddenException(err.message);
+      if (err instanceof LoanApplicationNotFoundError) throw new NotFoundException(err.message, { cause: err });
+      if (err instanceof LoanApplicationNotPendingError) throw new ConflictException(err.message, { cause: err });
+      if (err instanceof StaffCannotSubmitLoanApplicationError) throw new ForbiddenException(err.message, { cause: err });
       throw err;
     }
   }
