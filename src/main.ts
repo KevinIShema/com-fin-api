@@ -84,13 +84,16 @@ async function bootstrap() {
   app.set('trust proxy', 1);
   app.use(helmet());
   app.use(compression());
-  const strictCors = process.env.STRICT_CORS === 'true';
-
-  app.enableCors({
-    origin: strictCors ? buildCorsOriginCheck(config) : true,
-    credentials: true,
-  });
-  
+  // buildCorsOriginCheck() already allows any localhost origin in
+  // development (see its own doc comment) — there is no dev-only friction
+  // this needs an escape hatch for. A prior STRICT_CORS env var here
+  // (origin: true when unset, i.e. allow ANY origin) bypassed the check
+  // entirely unless explicitly opted into, and was read via raw
+  // process.env rather than through ConfigService/Joi — reintroducing the
+  // scattered, unvalidated config this app's config layer exists to
+  // prevent. Removed; this is the one, single CORS policy for every
+  // environment.
+  app.enableCors({ origin: buildCorsOriginCheck(config), credentials: true });
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
   app.setGlobalPrefix(config.get('globalPrefix', { infer: true }));
   app.useGlobalFilters(new AllExceptionsFilter());
