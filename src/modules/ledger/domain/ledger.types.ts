@@ -55,4 +55,6 @@ export interface AccountRecord {
   normalBalanceSide: NormalBalanceSide;
   currency: string;
   status: 'active' | 'closed';
+  createdAt?: Date;
+  updatedAt?: Date;
 }

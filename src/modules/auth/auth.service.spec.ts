@@ -198,7 +198,7 @@ describe('AuthService', () => {
       const staffUser = { ...activeUser, phone: '+250788000000' };
       userRepository.findByEmailOrPhone.mockResolvedValue(staffUser);
       passwordService.verify.mockResolvedValue(true);
-      platformMembershipLookupRepository.findActiveRoleKeyForUser.mockResolvedValue('platform_support');
+      platformMembershipLookupRepository.findActiveRoleKeyForUser.mockResolvedValue('platform_admin');
 
       await expect(
         service.login({ identifier: '+250788000000', password: 'password123' }),

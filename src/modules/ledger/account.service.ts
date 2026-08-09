@@ -58,4 +58,26 @@ export class AccountService {
   async getBalance(orgId: string, accountId: string): Promise<bigint> {
     return this.ledgerService.getAccountBalance(orgId, accountId);
   }
+
+  async findById(orgId: string, accountId: string): Promise<AccountRecord | null> {
+    return this.accountRepository.findById(orgId, accountId);
+  }
+
+  async list(orgId: string, filter: { page: number; pageSize: number }) {
+    const { items, total } = await this.accountRepository.list(orgId, filter);
+    return {
+      items: items.map((account) => ({
+        id: account.id,
+        orgId: account.orgId,
+        ownerMembershipId: account.ownerMembershipId,
+        accountType: account.accountType,
+        normalBalanceSide: account.normalBalanceSide,
+        currency: account.currency,
+        status: account.status,
+        createdAt: account.createdAt ?? new Date(0),
+        updatedAt: account.updatedAt ?? new Date(0),
+      })),
+      total,
+    };
+  }
 }

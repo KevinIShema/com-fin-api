@@ -34,7 +34,7 @@ import {
 import type { AuthResult } from './auth.service';
 
 @ApiTags('auth')
-@Controller('auth')
+@Controller({ path: 'auth', version: '1' })
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
@@ -93,13 +93,17 @@ export class AuthController {
   @Get('me')
   @ApiBearerAuth('access-token')
   @ApiOkResponse({ type: [MembershipSummaryDto] })
-  async me(@CurrentUser() user: AuthenticatedUser): Promise<{
-    userId: string;
-    memberships: typeof user.memberships;
-    staffOrg: typeof user.staffOrg;
-    platformRole: string | null;
-  }> {
-    return { userId: user.id, memberships: user.memberships, staffOrg: user.staffOrg, platformRole: user.platformRole };
+  async me(@CurrentUser() user: AuthenticatedUser): Promise<ReturnType<AuthController['identityFromUser']>> {
+    return this.identityFromUser(user);
+  }
+
+  /** Alias for `/auth/me` — matches the member-app and platform SDK contract. */
+  @SkipOrgContext()
+  @Get('session')
+  @ApiBearerAuth('access-token')
+  @ApiOkResponse({ type: [MembershipSummaryDto] })
+  async session(@CurrentUser() user: AuthenticatedUser): Promise<ReturnType<AuthController['identityFromUser']>> {
+    return this.identityFromUser(user);
   }
 
   @SkipOrgContext()
@@ -136,6 +140,15 @@ export class AuthController {
     // session. This endpoint exists only to satisfy the shared API contract
     // (all three frontends call it on logout) and requires a valid access
     // token, same as any other authenticated route.
+  }
+
+  private identityFromUser(user: AuthenticatedUser) {
+    return {
+      userId: user.id,
+      memberships: user.memberships,
+      staffOrg: user.staffOrg,
+      platformRole: user.platformRole,
+    };
   }
 
   private async selectOrgOrThrow(userId: string, orgId: string): Promise<AuthResult> {

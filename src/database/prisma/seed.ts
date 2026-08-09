@@ -24,11 +24,9 @@ const ORG_ROLES = [
   { key: 'member', name: 'Member' },
 ] as const;
 
-const PLATFORM_ROLES = [
-  { key: 'platform_admin', name: 'Platform Admin' },
-  { key: 'platform_support', name: 'Platform Support' },
-  { key: 'platform_compliance', name: 'Platform Compliance' },
-] as const;
+// MVP: platform_admin is the only platform-scope role — one internal role
+// manages every tenant. No Support/Compliance split yet.
+const PLATFORM_ROLES = [{ key: 'platform_admin', name: 'Platform Admin' }] as const;
 
 const ALL_SUBJECT_ACTIONS: Record<string, string[]> = {
   organisation: ['read', 'update'],
@@ -115,8 +113,8 @@ const ROLE_PERMISSION_GRANTS: Record<(typeof ORG_ROLES)[number]['key'], string[]
  * Login-testable seed accounts, one per role — same password for all, so the
  * only thing that varies between logins is which role/portal you're exercising.
  * Admin-portal accounts (org_admin/treasurer/secretary/member) are memberships on
- * SEED_ORG_NAME. Platform-portal accounts (platform_admin/platform_support/
- * platform_compliance) are platform_membership rows — no organisation involved.
+ * SEED_ORG_NAME. The platform-portal account (platform_admin) is a
+ * platform_membership row — no organisation involved.
  */
 const SEED_PASSWORD = 'Passw0rd!123';
 const SEED_ORG_NAME = 'Seed Test Ibimina';

@@ -3,13 +3,14 @@ import { ApiBearerAuth, ApiOkResponse, ApiSecurity, ApiTags } from '@nestjs/swag
 import { CurrentOrg } from '../../common/tenancy/decorators/current-org.decorator';
 import { RequiresPermission } from '../../common/rbac/decorators/requires-permission.decorator';
 import type { TenantRequestContext } from '../../common/auth/jwt-payload.interface';
+import { bigintToSafeNumber } from '../../common/money/bigint-number';
 import { AccountService } from './account.service';
 import { AccountBalanceResponseDto } from './dto/account-balance.response.dto';
 
 @ApiTags('ledger')
 @ApiBearerAuth('access-token')
 @ApiSecurity('selected-org')
-@Controller('ledger')
+@Controller({ path: 'ledger', version: '1' })
 export class LedgerController {
   constructor(private readonly accountService: AccountService) {}
 
@@ -21,6 +22,6 @@ export class LedgerController {
     @Param('accountId', ParseUUIDPipe) accountId: string,
   ): Promise<AccountBalanceResponseDto> {
     const balance = await this.accountService.getBalance(org.orgId, accountId);
-    return { accountId, balance: balance.toString() };
+    return { accountId, balance: bigintToSafeNumber(balance), asOf: new Date() };
   }
 }

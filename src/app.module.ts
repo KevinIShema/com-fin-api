@@ -24,18 +24,7 @@ import { RequiresPlatformRoleGuard } from './common/rbac/guards/requires-platfor
 import { TenancyInterceptor } from './common/tenancy/tenancy.interceptor';
 import { AuditInterceptor } from './common/audit/audit.interceptor';
 
-import { AuthModule } from './modules/auth/auth.module';
-import { LedgerModule } from './modules/ledger/ledger.module';
-import { OrganisationsModule } from './modules/organisations/organisations.module';
-import { MembershipsModule } from './modules/memberships/memberships.module';
-import { PlatformStaffModule } from './modules/platform-staff/platform-staff.module';
-import { PlatformUsersModule } from './modules/platform-users/platform-users.module';
-import { AuditLogSearchModule } from './modules/audit-log/audit-log.module';
-import { PlatformDashboardModule } from './modules/platform-dashboard/platform-dashboard.module';
-import { ContributionSchedulesModule } from './modules/contribution-schedules/contribution-schedules.module';
-import { PendingContributionsModule } from './modules/pending-contributions/pending-contributions.module';
-import { StatementsModule } from './modules/statements/statements.module';
-import { LoanApplicationsModule } from './modules/loan-applications/loan-applications.module';
+import { V1Module } from './v1.module';
 
 @Module({
   imports: [
@@ -58,19 +47,8 @@ import { LoanApplicationsModule } from './modules/loan-applications/loan-applica
     AuditModule,
     HealthModule,
 
-    // --- Feature modules ---
-    AuthModule,
-    LedgerModule,
-    OrganisationsModule,
-    MembershipsModule,
-    PlatformStaffModule,
-    PlatformUsersModule,
-    AuditLogSearchModule,
-    PlatformDashboardModule,
-    ContributionSchedulesModule,
-    PendingContributionsModule,
-    StatementsModule,
-    LoanApplicationsModule,
+    // --- Versioned API surface (see v1.module.ts) ---
+    V1Module,
   ],
   providers: [
     // Guards run in this order, before any interceptor: throttle -> authenticate

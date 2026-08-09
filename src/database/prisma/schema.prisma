@@ -317,6 +317,7 @@ model Meeting {
   scheduledAt DateTime     @map("scheduled_at") @db.Timestamptz(6)
   location    String?
   agenda      String?
+  minutes     String?
   status      String       @default("scheduled")
   finalizedAt DateTime?    @map("finalized_at") @db.Timestamptz(6)
   createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
