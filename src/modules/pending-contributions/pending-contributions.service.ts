@@ -1,4 +1,6 @@
 import { Injectable } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { EVENT_NAMES } from '../../common/events/event-names.constants';
 import { AccountService } from '../ledger/account.service';
 import { LedgerService } from '../ledger/ledger.service';
 import { ReceiptService } from '../ledger/payments.service';
@@ -49,6 +51,7 @@ export class PendingContributionsService {
     private readonly accountService: AccountService,
     private readonly ledgerService: LedgerService,
     private readonly receiptService: ReceiptService,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   async list(
@@ -146,6 +149,13 @@ export class PendingContributionsService {
 
     const updated = await this.repository.markVerified(id, caller.userId, posted.id);
     await this.receiptService.issueForTransaction(orgId, posted.id, claim.membershipId);
+    if (!posted.replayed) {
+      this.eventEmitter.emit(EVENT_NAMES.PAYMENT_CLAIM_CONFIRMED, {
+        orgId,
+        membershipId: claim.membershipId,
+        amount: claim.claimedAmount,
+      });
+    }
     return this.toView(updated);
   }
 

@@ -15,6 +15,15 @@ export interface CreateContributionScheduleInput {
   endDate?: Date;
 }
 
+export interface UpdateContributionScheduleInput {
+  name?: string;
+  frequency?: string;
+  amountExpected?: bigint;
+  startDate?: Date;
+  endDate?: Date | null;
+  status?: string;
+}
+
 @Injectable()
 export class ContributionScheduleRepository {
   constructor(private readonly tenantContext: TenantContextService) {}
@@ -49,6 +58,30 @@ export class ContributionScheduleRepository {
         amountExpected: input.amountExpected,
         startDate: input.startDate,
         endDate: input.endDate ?? null,
+      },
+    });
+    return this.toRecord(row);
+  }
+
+  async update(
+    orgId: string,
+    scheduleId: string,
+    input: UpdateContributionScheduleInput,
+  ): Promise<ContributionScheduleRecord | null> {
+    const existing = await this.findById(orgId, scheduleId);
+    if (!existing) {
+      return null;
+    }
+    const tx = this.tenantContext.getClient();
+    const row = await tx.contributionSchedule.update({
+      where: { id: scheduleId },
+      data: {
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.frequency !== undefined ? { frequency: input.frequency } : {}),
+        ...(input.amountExpected !== undefined ? { amountExpected: input.amountExpected } : {}),
+        ...(input.startDate !== undefined ? { startDate: input.startDate } : {}),
+        ...(input.endDate !== undefined ? { endDate: input.endDate } : {}),
+        ...(input.status !== undefined ? { status: input.status } : {}),
       },
     });
     return this.toRecord(row);

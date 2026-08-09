@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOkResponse, ApiSecurity, ApiTags } from '@nestjs/swag
 import { CurrentOrg } from '../../common/tenancy/decorators/current-org.decorator';
 import { CurrentUser } from '../../common/auth/decorators/current-user.decorator';
 import { RequiresPermission } from '../../common/rbac/decorators/requires-permission.decorator';
+import { RequiresModule } from '../../common/rbac/decorators/requires-module.decorator';
 import { Audited } from '../../common/audit/decorators/audited.decorator';
 import { IdempotencyKey } from '../../common/http/decorators/idempotency-key.decorator';
 import { assertOrgMatch } from '../../common/tenancy/assert-org-match';
@@ -27,6 +28,7 @@ import { RotationService } from './rotation.service';
 @ApiTags('rotation')
 @ApiBearerAuth('access-token')
 @ApiSecurity('selected-org')
+@RequiresModule('rotation_queue')
 @Controller({ path: 'organisations/:orgId', version: '1' })
 export class RotationController {
   constructor(private readonly rotationService: RotationService) {}

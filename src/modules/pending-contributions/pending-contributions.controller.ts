@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiCreatedResponse, ApiOkResponse, ApiSecurity, ApiTags 
 import { CurrentOrg } from '../../common/tenancy/decorators/current-org.decorator';
 import { CurrentUser } from '../../common/auth/decorators/current-user.decorator';
 import { RequiresPermission } from '../../common/rbac/decorators/requires-permission.decorator';
+import { RequiresModule } from '../../common/rbac/decorators/requires-module.decorator';
 import { Audited } from '../../common/audit/decorators/audited.decorator';
 import { assertOrgMatch } from '../../common/tenancy/assert-org-match';
 import { IdempotencyKey } from '../../common/http/decorators/idempotency-key.decorator';
@@ -18,6 +19,7 @@ import { ClaimMembershipMismatchError, PaymentClaimNotFoundError, PaymentClaimNo
 @ApiTags('pending-contributions')
 @ApiBearerAuth('access-token')
 @ApiSecurity('selected-org')
+@RequiresModule('savings')
 @Controller({ path: 'organisations/:orgId/pending-contributions', version: '1' })
 export class PendingContributionsController {
   constructor(private readonly service: PendingContributionsService) {}

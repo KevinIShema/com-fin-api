@@ -13,6 +13,9 @@ import { StatementsModule } from './modules/statements/statements.module';
 import { LoanApplicationsModule } from './modules/loan-applications/loan-applications.module';
 import { MeetingsModule } from './modules/meetings/meetings.module';
 import { RotationModule } from './modules/rotation/rotation.module';
+import { MemberPortalModule } from './modules/member-portal/member-portal.module';
+import { OrgDashboardModule } from './modules/org-dashboard/org-dashboard.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
 
 /**
  * Every feature module that makes up the v1 API surface, in one place. Every
@@ -42,6 +45,9 @@ import { RotationModule } from './modules/rotation/rotation.module';
     LoanApplicationsModule,
     MeetingsModule,
     RotationModule,
+    MemberPortalModule,
+    NotificationsModule,
+    OrgDashboardModule,
   ],
 })
 export class V1Module {}

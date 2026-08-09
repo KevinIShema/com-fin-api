@@ -21,6 +21,6 @@ import { ReceiptService, TransactionQueryService } from './payments.service';
     ReceiptService,
     TransactionQueryService,
   ],
-  exports: [LedgerService, AccountService, ReceiptService],
+  exports: [LedgerService, AccountService, ReceiptService, LedgerRepository],
 })
 export class LedgerModule {}

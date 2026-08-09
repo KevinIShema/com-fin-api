@@ -51,4 +51,20 @@ describe('ContributionSchedulesService', () => {
     expect(result.total).toBe(1);
     expect(result.items[0].amountExpected).toBe(5000);
   });
+
+  it('updates a schedule and serializes the BigInt amount as a plain number', async () => {
+    repository.update.mockResolvedValue({ ...record, name: 'Updated name', amountExpected: 6000n });
+
+    const result = await service.update(orgId, 'schedule-1', { name: 'Updated name', amountExpected: 6000 });
+
+    expect(repository.update).toHaveBeenCalledWith(orgId, 'schedule-1', expect.objectContaining({ amountExpected: 6000n }));
+    expect(result.name).toBe('Updated name');
+    expect(result.amountExpected).toBe(6000);
+  });
+
+  it('throws ContributionScheduleNotFoundError when updating a missing schedule', async () => {
+    repository.update.mockResolvedValue(null);
+
+    await expect(service.update(orgId, 'missing', { name: 'Nope' })).rejects.toThrow(ContributionScheduleNotFoundError);
+  });
 });

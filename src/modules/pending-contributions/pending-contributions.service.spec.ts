@@ -1,4 +1,5 @@
 import { mock, MockProxy } from 'jest-mock-extended';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PendingContributionsService } from './pending-contributions.service';
 import { PaymentClaimRepository } from './repositories/payment-claim.repository';
 import { AccountService } from '../ledger/account.service';
@@ -13,6 +14,7 @@ describe('PendingContributionsService', () => {
   let accountService: MockProxy<AccountService>;
   let ledgerService: MockProxy<LedgerService>;
   let receiptService: MockProxy<ReceiptService>;
+  let eventEmitter: MockProxy<EventEmitter2>;
   let service: PendingContributionsService;
 
   const orgId = 'org-1';
@@ -63,7 +65,8 @@ describe('PendingContributionsService', () => {
     accountService = mock<AccountService>();
     ledgerService = mock<LedgerService>();
     receiptService = mock<ReceiptService>();
-    service = new PendingContributionsService(repository, accountService, ledgerService, receiptService);
+    eventEmitter = mock<EventEmitter2>();
+    service = new PendingContributionsService(repository, accountService, ledgerService, receiptService, eventEmitter);
   });
 
   describe('record', () => {

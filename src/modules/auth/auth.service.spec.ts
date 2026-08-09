@@ -34,6 +34,8 @@ describe('AuthService', () => {
     fullName: 'Jane Uwimana',
     preferredLanguage: 'rw',
     status: 'active',
+    createdAt: new Date('2026-01-01'),
+    updatedAt: new Date('2026-01-01'),
   };
 
   const membership: ActiveMembershipRecord = {

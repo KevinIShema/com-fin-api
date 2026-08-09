@@ -49,6 +49,18 @@ export class UserRepository {
     return this.toUserRecord(row);
   }
 
+  async updatePreferredLanguage(userId: string, language: 'en' | 'rw'): Promise<UserRecord | null> {
+    try {
+      const row = await this.prisma.user.update({
+        where: { id: userId },
+        data: { preferredLanguage: language },
+      });
+      return this.toUserRecord(row);
+    } catch {
+      return null;
+    }
+  }
+
   private toUserRecord(row: {
     id: string;
     email: string | null;
@@ -57,6 +69,8 @@ export class UserRepository {
     fullName: string;
     preferredLanguage: string;
     status: string;
+    createdAt: Date;
+    updatedAt: Date;
   }): UserRecord {
     return {
       id: row.id,
@@ -66,6 +80,8 @@ export class UserRepository {
       fullName: row.fullName,
       preferredLanguage: row.preferredLanguage as 'en' | 'rw',
       status: row.status as 'active' | 'suspended' | 'deactivated',
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
     };
   }
 }

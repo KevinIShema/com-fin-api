@@ -61,6 +61,9 @@ model Organisation {
   receipts                Receipt[]
   rotationQueueEntries    RotationQueue[]
   transactions            Transaction[]
+  notificationDevices     NotificationDevice[]
+  notificationPreferences NotificationPreference[]
+  notifications           Notification[]
 
   @@index([district])
   @@index([status])
@@ -185,6 +188,7 @@ model Membership {
   updatedAt            DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   ownedAccounts        Account[]
   attendances          Attendance[]
+  meetingRsvps         MeetingRsvp[]
   org                  Organisation       @relation(fields: [orgId], references: [id])
   role                 Role               @relation(fields: [roleId], references: [id])
   user                 User               @relation(fields: [userId], references: [id])
@@ -193,6 +197,9 @@ model Membership {
   paymentClaims        PaymentClaim[]
   receiptsIssued       Receipt[]
   rotationQueueEntries RotationQueue[]
+  notificationDevices  NotificationDevice[]
+  notificationPreference NotificationPreference?
+  notifications        Notification[]
 
   @@unique([orgId, userId])
   @@index([orgId, roleId])
@@ -323,10 +330,27 @@ model Meeting {
   createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   attendances Attendance[]
+  rsvps       MeetingRsvp[]
   org         Organisation @relation(fields: [orgId], references: [id])
 
   @@index([orgId, scheduledAt])
   @@map("meeting")
+}
+
+model MeetingRsvp {
+  id           String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId        String     @map("org_id") @db.Uuid
+  meetingId    String     @map("meeting_id") @db.Uuid
+  membershipId String     @map("membership_id") @db.Uuid
+  status       String
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  meeting      Meeting    @relation(fields: [meetingId], references: [id])
+  membership   Membership @relation(fields: [membershipId], references: [id])
+
+  @@unique([meetingId, membershipId])
+  @@index([orgId, membershipId])
+  @@map("meeting_rsvp")
 }
 
 model Attendance {
@@ -522,4 +546,52 @@ model LoanApplicationComment {
 
   @@index([loanApplicationId, createdAt])
   @@map("loan_application_comment")
+}
+
+model NotificationDevice {
+  id            String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId         String     @map("org_id") @db.Uuid
+  membershipId  String     @map("membership_id") @db.Uuid
+  expoPushToken String     @map("expo_push_token")
+  createdAt     DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  membership    Membership @relation(fields: [membershipId], references: [id])
+  org           Organisation @relation(fields: [orgId], references: [id])
+
+  @@unique([orgId, membershipId, expoPushToken])
+  @@index([orgId, membershipId])
+  @@map("notification_device")
+}
+
+model NotificationPreference {
+  id                    String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                 String     @map("org_id") @db.Uuid
+  membershipId          String     @unique @map("membership_id") @db.Uuid
+  paymentConfirmations  Boolean    @default(true) @map("payment_confirmations")
+  contributionReminders Boolean    @default(true) @map("contribution_reminders")
+  meetingReminders      Boolean    @default(true) @map("meeting_reminders")
+  announcements         Boolean    @default(true)
+  createdAt             DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  membership            Membership @relation(fields: [membershipId], references: [id])
+  org                   Organisation @relation(fields: [orgId], references: [id])
+
+  @@unique([orgId, membershipId])
+  @@map("notification_preference")
+}
+
+model Notification {
+  id           String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId        String     @map("org_id") @db.Uuid
+  membershipId String     @map("membership_id") @db.Uuid
+  category     String
+  title        String
+  body         String
+  readAt       DateTime?  @map("read_at") @db.Timestamptz(6)
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  membership   Membership @relation(fields: [membershipId], references: [id])
+  org          Organisation @relation(fields: [orgId], references: [id])
+
+  @@index([orgId, membershipId, createdAt])
+  @@map("notification")
 }

@@ -79,6 +79,61 @@ export class LedgerRepository {
     return row ? this.toTransactionRecord(row) : null;
   }
 
+  async listMemberContributionTransactions(
+    orgId: string,
+    accountId: string,
+    limit: number,
+  ): Promise<
+    {
+      id: string;
+      orgId: string;
+      transactionType: string;
+      description: string | null;
+      amount: number;
+      status: string;
+      occurredAt: Date;
+    }[]
+  > {
+    const tx = this.tenantContext.getClient();
+    const rows = await tx.ledgerEntry.findMany({
+      where: { orgId, accountId },
+      orderBy: { createdAt: 'desc' },
+      include: { transaction: true },
+      take: limit * 4,
+    });
+    const seen = new Set<string>();
+    const items: {
+      id: string;
+      orgId: string;
+      transactionType: string;
+      description: string | null;
+      amount: number;
+      status: string;
+      occurredAt: Date;
+    }[] = [];
+
+    for (const row of rows) {
+      if (seen.has(row.transactionId)) continue;
+      seen.add(row.transactionId);
+      const legs = await tx.ledgerEntry.findMany({ where: { accountId, transactionId: row.transactionId } });
+      let signed = 0n;
+      for (const leg of legs) {
+        signed += leg.direction === 'credit' ? leg.amount : -leg.amount;
+      }
+      items.push({
+        id: row.transaction.id,
+        orgId: row.transaction.orgId,
+        transactionType: row.transaction.transactionType,
+        description: row.transaction.description,
+        amount: Number(signed),
+        status: 'completed',
+        occurredAt: row.transaction.occurredAt,
+      });
+      if (items.length >= limit) break;
+    }
+    return items;
+  }
+
   async listLedgerEntriesForTransaction(orgId: string, transactionId: string): Promise<LedgerEntryRecord[]> {
     const tx = this.tenantContext.getClient();
     const txn = await tx.transaction.findFirst({ where: { id: transactionId, orgId } });

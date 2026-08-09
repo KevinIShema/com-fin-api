@@ -1,4 +1,5 @@
 import { mock, MockProxy } from 'jest-mock-extended';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { MeetingFinalizedError, MeetingNotFoundError } from './domain/meeting.errors';
 import type { MeetingRecord } from './domain/meeting.types';
 import { MeetingsService } from './meetings.service';
@@ -24,7 +25,7 @@ describe('MeetingsService', () => {
 
   beforeEach(() => {
     repository = mock<MeetingRepository>();
-    service = new MeetingsService(repository);
+    service = new MeetingsService(repository, mock<EventEmitter2>());
   });
 
   it('creates a meeting with scheduled status', async () => {

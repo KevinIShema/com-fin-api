@@ -6,6 +6,8 @@ export interface UserRecord {
   fullName: string;
   preferredLanguage: 'en' | 'rw';
   status: 'active' | 'suspended' | 'deactivated';
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 export interface ActiveMembershipRecord {

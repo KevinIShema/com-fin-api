@@ -113,6 +113,43 @@ export class MeetingRepository {
     return this.listAttendance(orgId, meetingId);
   }
 
+  async findRsvpsForMember(orgId: string, membershipId: string, meetingIds: string[]) {
+    if (meetingIds.length === 0) return [];
+    const tx = this.tenantContext.getClient();
+    return tx.meetingRsvp.findMany({
+      where: { orgId, membershipId, meetingId: { in: meetingIds } },
+    });
+  }
+
+  async findAttendanceForMember(orgId: string, membershipId: string, meetingIds: string[]) {
+    if (meetingIds.length === 0) return [];
+    const tx = this.tenantContext.getClient();
+    return tx.attendance.findMany({
+      where: { orgId, membershipId, meetingId: { in: meetingIds } },
+    });
+  }
+
+  async upsertRsvp(orgId: string, meetingId: string, membershipId: string, status: string): Promise<void> {
+    const tx = this.tenantContext.getClient();
+    await tx.meetingRsvp.upsert({
+      where: { meetingId_membershipId: { meetingId, membershipId } },
+      create: { orgId, meetingId, membershipId, status },
+      update: { status },
+    });
+  }
+
+  async listMemberAttendanceSummary(orgId: string, membershipId: string) {
+    const tx = this.tenantContext.getClient();
+    return tx.attendance.findMany({
+      where: {
+        orgId,
+        membershipId,
+        meeting: { status: 'completed', finalizedAt: { not: null } },
+      },
+      select: { status: true },
+    });
+  }
+
   private toMeetingRecord(row: {
     id: string;
     orgId: string;

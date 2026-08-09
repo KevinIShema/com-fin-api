@@ -1,4 +1,6 @@
 import { Injectable } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { EVENT_NAMES } from '../../common/events/event-names.constants';
 import { MeetingFinalizedError, MeetingNotFoundError } from './domain/meeting.errors';
 import type { AttendanceRecord, AttendanceStatus, MeetingRecord, MeetingStatus } from './domain/meeting.types';
 import { MeetingRepository } from './repositories/meeting.repository';
@@ -28,7 +30,10 @@ export interface AttendanceView {
 
 @Injectable()
 export class MeetingsService {
-  constructor(private readonly repository: MeetingRepository) {}
+  constructor(
+    private readonly repository: MeetingRepository,
+    private readonly eventEmitter: EventEmitter2,
+  ) {}
 
   async list(orgId: string, filter: { page: number; pageSize: number }): Promise<{ items: MeetingView[]; total: number }> {
     const { items, total } = await this.repository.list(orgId, filter);
@@ -45,6 +50,12 @@ export class MeetingsService {
       scheduledAt: new Date(input.scheduledAt),
       location: input.location,
       agenda: input.agenda,
+    });
+    this.eventEmitter.emit(EVENT_NAMES.MEETING_SCHEDULED, {
+      orgId,
+      meetingId: record.id,
+      scheduledAt: record.scheduledAt,
+      location: record.location,
     });
     return this.toMeetingView(record);
   }

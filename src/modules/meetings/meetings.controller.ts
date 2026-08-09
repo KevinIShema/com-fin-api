@@ -13,6 +13,7 @@ import {
 import { ApiBearerAuth, ApiCreatedResponse, ApiOkResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { CurrentOrg } from '../../common/tenancy/decorators/current-org.decorator';
 import { RequiresPermission } from '../../common/rbac/decorators/requires-permission.decorator';
+import { RequiresModule } from '../../common/rbac/decorators/requires-module.decorator';
 import { Audited } from '../../common/audit/decorators/audited.decorator';
 import { assertOrgMatch } from '../../common/tenancy/assert-org-match';
 import type { TenantRequestContext } from '../../common/auth/jwt-payload.interface';
@@ -25,13 +26,21 @@ import {
 } from './dto/meeting.dto';
 import { AttendanceResponseDto, MeetingListResponseDto, MeetingResponseDto } from './dto/meeting.response.dto';
 import { MeetingsService } from './meetings.service';
+import { MemberMeetingsService } from '../member-portal/member-meetings.service';
+import { assertMemberCaller } from '../member-portal/member-memberships.service';
+import { MemberMeetingResponseDto } from '../member-portal/dto/member-meeting.response.dto';
+import { MemberRsvpDto } from '../member-portal/dto/member-query.dto';
 
 @ApiTags('meetings')
 @ApiBearerAuth('access-token')
 @ApiSecurity('selected-org')
+@RequiresModule('meetings')
 @Controller({ path: 'organisations/:orgId/meetings', version: '1' })
 export class MeetingsController {
-  constructor(private readonly meetingsService: MeetingsService) {}
+  constructor(
+    private readonly meetingsService: MeetingsService,
+    private readonly memberMeetingsService: MemberMeetingsService,
+  ) {}
 
   @Get()
   @RequiresPermission('read', 'Meeting')
@@ -40,12 +49,31 @@ export class MeetingsController {
     @CurrentOrg() tenant: TenantRequestContext,
     @Param('orgId', ParseUUIDPipe) orgId: string,
     @Query() query: ListMeetingsQueryDto,
-  ): Promise<MeetingListResponseDto> {
+  ): Promise<MeetingListResponseDto | MemberMeetingResponseDto[]> {
     assertOrgMatch(orgId, tenant);
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 20;
+    if (tenant.roleKey === 'member') {
+      assertMemberCaller(tenant);
+      const items = await this.memberMeetingsService.listForMember(orgId, tenant.membershipId, { page, pageSize });
+      return items.sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime());
+    }
     const { items, total } = await this.meetingsService.list(orgId, { page, pageSize });
     return { data: items, page, pageSize, total };
+  }
+
+  @Post(':meetingId/rsvp')
+  @RequiresPermission('update', 'MeetingRsvp')
+  @ApiOkResponse({ type: MemberMeetingResponseDto })
+  async rsvp(
+    @CurrentOrg() tenant: TenantRequestContext,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('meetingId', ParseUUIDPipe) meetingId: string,
+    @Body() dto: MemberRsvpDto,
+  ): Promise<MemberMeetingResponseDto> {
+    assertOrgMatch(orgId, tenant);
+    assertMemberCaller(tenant);
+    return this.runOrThrow(() => this.memberMeetingsService.rsvp(orgId, tenant.membershipId, meetingId, dto.status));
   }
 
   @Post()
