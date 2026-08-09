@@ -8,5 +8,6 @@ import { StatementRepository } from './repositories/statement.repository';
   imports: [LedgerModule],
   controllers: [StatementsController],
   providers: [StatementsService, StatementRepository],
+  exports: [StatementsService],
 })
 export class StatementsModule {}

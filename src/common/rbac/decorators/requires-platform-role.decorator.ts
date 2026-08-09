@@ -4,7 +4,7 @@ export const REQUIRES_PLATFORM_ROLE_KEY = 'requiresPlatformRole';
 
 /**
  * Declares that a route is platform-portal-only, restricted to one or more
- * platform-scope role keys (platform_admin/platform_support/platform_compliance).
+ * platform-scope role keys (only platform_admin exists in the MVP — see seed.ts).
  * Enforced by RequiresPlatformRoleGuard. Combine with @SkipOrgContext() — platform
  * staff act across every tenant, not within a selected organisation.
  */

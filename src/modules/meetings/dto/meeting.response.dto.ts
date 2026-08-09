@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty } from '@nestjs/swagger';
 
 export class MeetingResponseDto {
   @ApiProperty({ format: 'uuid' })
@@ -10,19 +10,19 @@ export class MeetingResponseDto {
   @ApiProperty()
   scheduledAt!: Date;
 
-  @ApiPropertyOptional({ nullable: true })
+  @ApiProperty({ nullable: true })
   location!: string | null;
 
-  @ApiPropertyOptional({ nullable: true })
+  @ApiProperty({ nullable: true })
   agenda!: string | null;
 
-  @ApiPropertyOptional({ nullable: true })
+  @ApiProperty({ nullable: true })
   minutes!: string | null;
 
   @ApiProperty({ enum: ['scheduled', 'completed', 'cancelled'] })
   status!: string;
 
-  @ApiPropertyOptional({ nullable: true })
+  @ApiProperty({ nullable: true })
   finalizedAt!: Date | null;
 
   @ApiProperty()
@@ -44,4 +44,27 @@ export class MeetingListResponseDto {
 
   @ApiProperty()
   total!: number;
+}
+
+export class AttendanceResponseDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ format: 'uuid' })
+  orgId!: string;
+
+  @ApiProperty({ format: 'uuid' })
+  meetingId!: string;
+
+  @ApiProperty({ format: 'uuid' })
+  membershipId!: string;
+
+  @ApiProperty()
+  memberFullName!: string;
+
+  @ApiProperty({ enum: ['present', 'absent', 'excused'] })
+  status!: string;
+
+  @ApiProperty()
+  recordedAt!: Date;
 }

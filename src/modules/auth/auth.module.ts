@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AuthController } from './auth.controller';
+import { ProfileController } from './profile.controller';
 import { AuthService } from './auth.service';
 import { PasswordService } from './password.service';
 import { PasswordResetService } from './password-reset.service';
@@ -14,7 +15,7 @@ import { MFA_PROVIDER } from './mfa/mfa-provider.interface';
 import { NoopMfaProvider } from './mfa/noop-mfa.provider';
 
 @Module({
-  controllers: [AuthController],
+  controllers: [AuthController, ProfileController],
   providers: [
     AuthService,
     PasswordService,

@@ -1,66 +1,118 @@
 import { Injectable } from '@nestjs/common';
-import { MeetingRepository, type ListMeetingsFilter } from './repositories/meeting.repository';
-import { AttendanceRepository, type AttendanceRecordInput } from './repositories/attendance.repository';
-import { MeetingNotFoundError } from './domain/meeting.errors';
-import type { AttendanceRecord, MeetingRecord } from './domain/meeting.types';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { EVENT_NAMES } from '../../common/events/event-names.constants';
+import { MeetingFinalizedError, MeetingNotFoundError } from './domain/meeting.errors';
+import type { AttendanceRecord, AttendanceStatus, MeetingRecord, MeetingStatus } from './domain/meeting.types';
+import { MeetingRepository } from './repositories/meeting.repository';
 
-export interface CreateMeetingServiceInput {
-  scheduledAt: string;
-  location?: string;
-  agenda?: string;
+export interface MeetingView {
+  id: string;
+  orgId: string;
+  scheduledAt: Date;
+  location: string | null;
+  agenda: string | null;
+  minutes: string | null;
+  status: MeetingStatus;
+  finalizedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
-export interface UpdateMeetingServiceInput {
-  scheduledAt?: string;
-  location?: string;
-  agenda?: string;
-  minutes?: string;
-  status?: string;
+export interface AttendanceView {
+  id: string;
+  orgId: string;
+  meetingId: string;
+  membershipId: string;
+  memberFullName: string;
+  status: AttendanceStatus;
+  recordedAt: Date;
 }
 
 @Injectable()
 export class MeetingsService {
   constructor(
-    private readonly meetingRepository: MeetingRepository,
-    private readonly attendanceRepository: AttendanceRepository,
+    private readonly repository: MeetingRepository,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
-  list(orgId: string, filter: ListMeetingsFilter): Promise<{ items: MeetingRecord[]; total: number }> {
-    return this.meetingRepository.list(orgId, filter);
+  async list(orgId: string, filter: { page: number; pageSize: number }): Promise<{ items: MeetingView[]; total: number }> {
+    const { items, total } = await this.repository.list(orgId, filter);
+    return { items: items.map(this.toMeetingView), total };
   }
 
-  async get(orgId: string, id: string): Promise<MeetingRecord> {
-    const record = await this.meetingRepository.findById(orgId, id);
-    if (!record) throw new MeetingNotFoundError();
-    return record;
+  async get(orgId: string, meetingId: string): Promise<MeetingView> {
+    const record = await this.requireMeeting(orgId, meetingId);
+    return this.toMeetingView(record);
   }
 
-  create(orgId: string, input: CreateMeetingServiceInput): Promise<MeetingRecord> {
-    return this.meetingRepository.create(orgId, {
+  async create(orgId: string, input: { scheduledAt: string; location?: string; agenda?: string }): Promise<MeetingView> {
+    const record = await this.repository.create(orgId, {
       scheduledAt: new Date(input.scheduledAt),
       location: input.location,
       agenda: input.agenda,
     });
-  }
-
-  async update(orgId: string, id: string, input: UpdateMeetingServiceInput): Promise<MeetingRecord> {
-    await this.get(orgId, id); // 404s before attempting the update if the meeting doesn't belong to this org
-    return this.meetingRepository.update(id, {
-      scheduledAt: input.scheduledAt ? new Date(input.scheduledAt) : undefined,
-      location: input.location,
-      agenda: input.agenda,
-      minutes: input.minutes,
-      status: input.status,
+    this.eventEmitter.emit(EVENT_NAMES.MEETING_SCHEDULED, {
+      orgId,
+      meetingId: record.id,
+      scheduledAt: record.scheduledAt,
+      location: record.location,
     });
+    return this.toMeetingView(record);
   }
 
-  async listAttendance(orgId: string, meetingId: string): Promise<AttendanceRecord[]> {
-    await this.get(orgId, meetingId);
-    return this.attendanceRepository.listForMeeting(orgId, meetingId);
+  async update(
+    orgId: string,
+    meetingId: string,
+    input: {
+      scheduledAt?: string;
+      location?: string;
+      agenda?: string;
+      minutes?: string;
+      status?: MeetingStatus;
+    },
+  ): Promise<MeetingView> {
+    const existing = await this.requireMeeting(orgId, meetingId);
+    if (existing.finalizedAt) {
+      throw new MeetingFinalizedError();
+    }
+    const record = await this.repository.update(orgId, meetingId, {
+      ...(input.scheduledAt !== undefined ? { scheduledAt: new Date(input.scheduledAt) } : {}),
+      ...(input.location !== undefined ? { location: input.location } : {}),
+      ...(input.agenda !== undefined ? { agenda: input.agenda } : {}),
+      ...(input.minutes !== undefined ? { minutes: input.minutes } : {}),
+      ...(input.status !== undefined ? { status: input.status } : {}),
+    });
+    return this.toMeetingView(record);
   }
 
-  async recordAttendance(orgId: string, meetingId: string, records: AttendanceRecordInput[]): Promise<AttendanceRecord[]> {
-    await this.get(orgId, meetingId);
-    return this.attendanceRepository.recordBulk(orgId, meetingId, records);
+  async listAttendance(orgId: string, meetingId: string): Promise<AttendanceView[]> {
+    await this.requireMeeting(orgId, meetingId);
+    const records = await this.repository.listAttendance(orgId, meetingId);
+    return records.map(this.toAttendanceView);
   }
+
+  async recordAttendance(
+    orgId: string,
+    meetingId: string,
+    records: { membershipId: string; status: AttendanceStatus }[],
+  ): Promise<AttendanceView[]> {
+    const meeting = await this.requireMeeting(orgId, meetingId);
+    if (meeting.finalizedAt) {
+      throw new MeetingFinalizedError();
+    }
+    const saved = await this.repository.upsertAttendance(orgId, meetingId, records);
+    return saved.map(this.toAttendanceView);
+  }
+
+  private async requireMeeting(orgId: string, meetingId: string): Promise<MeetingRecord> {
+    const record = await this.repository.findById(orgId, meetingId);
+    if (!record) {
+      throw new MeetingNotFoundError();
+    }
+    return record;
+  }
+
+  private toMeetingView = (record: MeetingRecord): MeetingView => ({ ...record });
+
+  private toAttendanceView = (record: AttendanceRecord): AttendanceView => ({ ...record });
 }

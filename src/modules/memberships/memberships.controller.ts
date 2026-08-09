@@ -1,4 +1,4 @@
-import { Body, ConflictException, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiCreatedResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { CurrentOrg } from '../../common/tenancy/decorators/current-org.decorator';
 import { RequiresPermission } from '../../common/rbac/decorators/requires-permission.decorator';
@@ -11,7 +11,7 @@ import { RegisterMemberDto } from './dto/register-member.dto';
 import { InviteMemberDto } from './dto/invite-member.dto';
 import { SuspendMemberDto } from './dto/suspend-member.dto';
 import { TransferMemberDto } from './dto/transfer-member.dto';
-import { AssignGroupDto } from './dto/assign-group.dto';
+import { UpdateMembershipDto } from './dto/update-membership.dto';
 import { MemberProfileResponseDto, MembershipListResponseDto, MembershipSummaryResponseDto } from './dto/membership.response.dto';
 import {
   InvalidRoleKeyError,
@@ -44,7 +44,6 @@ export class MembershipsController {
     const { items, total } = await this.membershipsService.list(orgId, {
       status: query.status,
       roleKey: query.roleKey,
-      groupId: query.groupId,
       q: query.q,
       page,
       pageSize,
@@ -67,6 +66,24 @@ export class MembershipsController {
       if (err instanceof MembershipNotFoundError) throw new NotFoundException(err.message, { cause: err });
       throw err;
     }
+  }
+
+  /** OpenAPI/SDK contract — single PATCH with `{ status }` instead of sub-resource routes. */
+  @Patch(':membershipId')
+  @RequiresPermission('update', 'Membership')
+  @Audited('membership.update', 'Membership')
+  @ApiOkResponse({ type: MembershipSummaryResponseDto })
+  async update(
+    @CurrentOrg() tenant: TenantRequestContext,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('membershipId', ParseUUIDPipe) membershipId: string,
+    @Body() dto: UpdateMembershipDto,
+  ): Promise<MembershipSummaryResponseDto> {
+    assertOrgMatch(orgId, tenant);
+    if (!dto.status) {
+      throw new BadRequestException('status is required.');
+    }
+    return this.updateStatusOrThrow(orgId, membershipId, dto.status);
   }
 
   @Post()
@@ -112,6 +129,23 @@ export class MembershipsController {
     }
   }
 
+  /** OpenAPI/SDK contract — body carries `membershipId` instead of a path param. */
+  @Post('transfer')
+  @RequiresPermission('update', 'Membership')
+  @Audited('membership.transfer', 'Membership')
+  @ApiCreatedResponse({ type: MembershipSummaryResponseDto })
+  async transferByBody(
+    @CurrentOrg() tenant: TenantRequestContext,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Body() dto: TransferMemberDto,
+  ): Promise<MembershipSummaryResponseDto> {
+    assertOrgMatch(orgId, tenant);
+    if (!dto.membershipId) {
+      throw new BadRequestException('membershipId is required.');
+    }
+    return this.runTransfer(orgId, dto.membershipId, dto.toOrgId, dto.roleKey);
+  }
+
   @Patch(':membershipId/suspend')
   @RequiresPermission('update', 'Membership')
   @Audited('membership.suspend', 'Membership')
@@ -152,25 +186,6 @@ export class MembershipsController {
     return this.updateStatusOrThrow(orgId, membershipId, 'left');
   }
 
-  @Patch(':membershipId/group')
-  @RequiresPermission('update', 'Membership')
-  @Audited('membership.assign_group', 'Membership')
-  @ApiOkResponse({ type: MembershipSummaryResponseDto })
-  async assignGroup(
-    @CurrentOrg() tenant: TenantRequestContext,
-    @Param('orgId', ParseUUIDPipe) orgId: string,
-    @Param('membershipId', ParseUUIDPipe) membershipId: string,
-    @Body() dto: AssignGroupDto,
-  ): Promise<MembershipSummaryResponseDto> {
-    assertOrgMatch(orgId, tenant);
-    try {
-      return await this.membershipsService.assignGroup(orgId, membershipId, dto.groupId ?? null);
-    } catch (err) {
-      if (err instanceof MembershipNotFoundError) throw new NotFoundException(err.message, { cause: err });
-      throw err;
-    }
-  }
-
   @Post(':membershipId/transfer')
   @RequiresPermission('update', 'Membership')
   @Audited('membership.transfer', 'Membership')
@@ -182,8 +197,17 @@ export class MembershipsController {
     @Body() dto: TransferMemberDto,
   ): Promise<MembershipSummaryResponseDto> {
     assertOrgMatch(orgId, tenant);
+    return this.runTransfer(orgId, membershipId, dto.toOrgId, dto.roleKey);
+  }
+
+  private async runTransfer(
+    orgId: string,
+    membershipId: string,
+    toOrgId: string,
+    roleKey: string,
+  ): Promise<MembershipSummaryResponseDto> {
     try {
-      return await this.membershipsService.transfer(orgId, membershipId, dto.toOrgId, dto.roleKey);
+      return await this.membershipsService.transfer(orgId, membershipId, toOrgId, roleKey);
     } catch (err) {
       if (err instanceof MembershipNotFoundError) throw new NotFoundException(err.message, { cause: err });
       if (err instanceof InvalidRoleKeyError) throw new ConflictException(err.message, { cause: err });

@@ -24,11 +24,9 @@ const ORG_ROLES = [
   { key: 'member', name: 'Member' },
 ] as const;
 
-const PLATFORM_ROLES = [
-  { key: 'platform_admin', name: 'Platform Admin' },
-  { key: 'platform_support', name: 'Platform Support' },
-  { key: 'platform_compliance', name: 'Platform Compliance' },
-] as const;
+// MVP: platform_admin is the only platform-scope role — one internal role
+// manages every tenant. No Support/Compliance split yet.
+const PLATFORM_ROLES = [{ key: 'platform_admin', name: 'Platform Admin' }] as const;
 
 const ALL_SUBJECT_ACTIONS: Record<string, string[]> = {
   organisation: ['read', 'update'],
@@ -42,6 +40,10 @@ const ALL_SUBJECT_ACTIONS: Record<string, string[]> = {
   group: ['create', 'read', 'update', 'delete'],
   rotation_queue: ['create', 'read', 'update'],
   meeting: ['create', 'read', 'update', 'delete'],
+  meeting_rsvp: ['create', 'read', 'update'],
+  notification: ['create', 'read', 'update'],
+  notification_device: ['create', 'delete'],
+  notification_preference: ['read', 'update'],
   attendance: ['create', 'read', 'update'],
   receipt: ['create', 'read'],
   payment_claim: ['create', 'read', 'update'],
@@ -125,10 +127,19 @@ const ROLE_PERMISSION_GRANTS: Record<(typeof ORG_ROLES)[number]['key'], string[]
   member: [
     'organisation:read',
     'membership:read',
+    'account:read',
+    'transaction:read',
+    'ledger_entry:read',
     'contribution_schedule:read',
     'group:read',
     'rotation_queue:read',
     'meeting:read',
+    'meeting_rsvp:update',
+    'notification:read',
+    'notification_preference:read',
+    'notification_preference:update',
+    'notification_device:create',
+    'notification_device:delete',
     'attendance:read',
     'receipt:read',
     'notification:read',
@@ -146,8 +157,8 @@ const ROLE_PERMISSION_GRANTS: Record<(typeof ORG_ROLES)[number]['key'], string[]
  * Login-testable seed accounts, one per role — same password for all, so the
  * only thing that varies between logins is which role/portal you're exercising.
  * Admin-portal accounts (org_admin/treasurer/secretary/member) are memberships on
- * SEED_ORG_NAME. Platform-portal accounts (platform_admin/platform_support/
- * platform_compliance) are platform_membership rows — no organisation involved.
+ * SEED_ORG_NAME. The platform-portal account (platform_admin) is a
+ * platform_membership row — no organisation involved.
  */
 const SEED_PASSWORD = 'Passw0rd!123';
 const SEED_ORG_NAME = 'Seed Test Ibimina';
@@ -229,6 +240,8 @@ async function seedTestAccounts(): Promise<void> {
   });
   console.log(`  Enabled modules: ${SEED_ORG_MODULE_KEYS.join(', ')}`);
 
+  await seedRotationDemoData(orgId, orgAdminUserId);
+
   // A second, unapproved organisation purely so platform staff have something
   // to exercise the approve/reject lifecycle against (organisations start
   // 'pending' and stay invisible to the admin portal until platform_admin
@@ -258,6 +271,97 @@ async function seedTestAccounts(): Promise<void> {
     });
     console.log(`  Platform portal — ${role.key}: ${email} / ${SEED_PASSWORD}`);
   }
+}
+
+/** Demo schedule, queue entry, and rotation-pool balance for exercising /rotation in dev. */
+async function seedRotationDemoData(orgId: string, initiatedByUserId: string | undefined): Promise<void> {
+  if (!initiatedByUserId) return;
+
+  const memberUser = await prisma.user.findUnique({ where: { email: `member@${SEED_EMAIL_DOMAIN}` } });
+  if (!memberUser) return;
+
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('app.current_org_id', ${orgId}, true)`;
+
+    const membership = await tx.membership.findUnique({
+      where: { orgId_userId: { orgId, userId: memberUser.id } },
+    });
+    if (!membership) return;
+
+    const schedule =
+      (await tx.contributionSchedule.findFirst({ where: { orgId, name: 'Seed Weekly ROSCA' } })) ??
+      (await tx.contributionSchedule.create({
+        data: {
+          orgId,
+          name: 'Seed Weekly ROSCA',
+          frequency: 'weekly',
+          amountExpected: 50_000n,
+          startDate: new Date('2026-01-01'),
+        },
+      }));
+
+    const existingEntry = await tx.rotationQueue.findFirst({
+      where: { orgId, membershipId: membership.id, contributionScheduleId: schedule.id },
+    });
+    if (!existingEntry) {
+      await tx.rotationQueue.create({
+        data: {
+          orgId,
+          contributionScheduleId: schedule.id,
+          membershipId: membership.id,
+          position: 1,
+          scheduledPeriod: new Date('2026-08-01'),
+          status: 'pending',
+        },
+      });
+    }
+
+    const poolAccount =
+      (await tx.account.findFirst({ where: { orgId, accountType: 'rotation_pool', ownerMembershipId: null } })) ??
+      (await tx.account.create({
+        data: {
+          orgId,
+          accountType: 'rotation_pool',
+          normalBalanceSide: 'credit',
+          currency: 'RWF',
+        },
+      }));
+
+    const cashAccount =
+      (await tx.account.findFirst({ where: { orgId, accountType: 'organisation_cash', ownerMembershipId: null } })) ??
+      (await tx.account.create({
+        data: {
+          orgId,
+          accountType: 'organisation_cash',
+          normalBalanceSide: 'debit',
+          currency: 'RWF',
+        },
+      }));
+
+    const existingSeedTxn = await tx.transaction.findFirst({
+      where: { orgId, idempotencyKey: 'seed-rotation-pool-funding' },
+    });
+    if (!existingSeedTxn) {
+      const txn = await tx.transaction.create({
+        data: {
+          orgId,
+          transactionType: 'manual_adjustment',
+          description: 'Seed funding for rotation pool demo',
+          idempotencyKey: 'seed-rotation-pool-funding',
+          initiatedBy: initiatedByUserId,
+        },
+      });
+      const amount = 500_000n;
+      await tx.ledgerEntry.createMany({
+        data: [
+          { orgId, transactionId: txn.id, accountId: cashAccount.id, direction: 'debit', amount },
+          { orgId, transactionId: txn.id, accountId: poolAccount.id, direction: 'credit', amount },
+        ],
+      });
+    }
+  });
+
+  console.log('  Rotation demo: schedule, queue entry, and pool funding seeded.');
 }
 
 async function main(): Promise<void> {

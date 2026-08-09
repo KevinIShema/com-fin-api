@@ -38,6 +38,20 @@ export class AccountRepository {
     return row ? this.toAccountRecord(row) : null;
   }
 
+  async list(orgId: string, filter: { page: number; pageSize: number }): Promise<{ items: AccountRecord[]; total: number }> {
+    const tx = this.tenantContext.getClient();
+    const [rows, total] = await Promise.all([
+      tx.account.findMany({
+        where: { orgId },
+        orderBy: { createdAt: 'desc' },
+        skip: (filter.page - 1) * filter.pageSize,
+        take: filter.pageSize,
+      }),
+      tx.account.count({ where: { orgId } }),
+    ]);
+    return { items: rows.map((row) => this.toAccountRecord(row)), total };
+  }
+
   async create(input: {
     orgId: string;
     ownerMembershipId?: string | null;
@@ -66,6 +80,8 @@ export class AccountRepository {
     normalBalanceSide: string;
     currency: string;
     status: string;
+    createdAt?: Date;
+    updatedAt?: Date;
   }): AccountRecord {
     return {
       id: row.id,
@@ -75,6 +91,8 @@ export class AccountRepository {
       normalBalanceSide: row.normalBalanceSide as 'debit' | 'credit',
       currency: row.currency,
       status: row.status as 'active' | 'closed',
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
     };
   }
 }

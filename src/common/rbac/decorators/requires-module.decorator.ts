@@ -1,6 +1,7 @@
-import { SetMetadata } from '@nestjs/common';
+import { SetMetadata, type CustomDecorator } from '@nestjs/common';
 
 export const REQUIRES_MODULE_KEY = 'requiresModule';
 
 /** Declares the organisation_module key a route requires enabled; enforced by RequiresModuleGuard. */
-export const RequiresModule = (moduleKey: string): MethodDecorator => SetMetadata(REQUIRES_MODULE_KEY, moduleKey);
+export const RequiresModule = (moduleKey: string): CustomDecorator<string> =>
+  SetMetadata(REQUIRES_MODULE_KEY, moduleKey);

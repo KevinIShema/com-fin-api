@@ -13,7 +13,7 @@ export class PlatformStaffMemberResponseDto {
   @ApiProperty({ nullable: true })
   phone!: string | null;
 
-  @ApiProperty({ enum: ['platform_admin', 'platform_support', 'platform_compliance'] })
+  @ApiProperty({ enum: ['platform_admin'] })
   roleKey!: string;
 
   @ApiProperty()

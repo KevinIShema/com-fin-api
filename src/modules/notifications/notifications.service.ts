@@ -1,43 +1,103 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
+import type { NotificationCategory, NotificationPreferenceRecord } from './repositories/notification.repository';
 import { NotificationRepository } from './repositories/notification.repository';
-import { NotificationPreferenceRepository, type UpdateNotificationPreferenceInput } from './repositories/notification-preference.repository';
-import { NotificationDeviceRepository } from './repositories/notification-device.repository';
-import { NotificationNotFoundError } from './domain/notification.errors';
-import type { NotificationPreferenceRecord, NotificationRecord } from './domain/notification.types';
+
+@Injectable()
+export class ExpoPushService {
+  private readonly logger = new Logger(ExpoPushService.name);
+
+  async send(tokens: string[], title: string, body: string): Promise<void> {
+    if (tokens.length === 0) return;
+    try {
+      const response = await fetch('https://exp.host/--/api/v2/push/send', {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Accept-Encoding': 'gzip, deflate',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(
+          tokens.map((to) => ({
+            to,
+            title,
+            body,
+            sound: 'default',
+          })),
+        ),
+      });
+      if (!response.ok) {
+        this.logger.warn(`Expo push API returned ${response.status}`);
+      }
+    } catch (err) {
+      this.logger.warn(`Expo push delivery failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+}
 
 @Injectable()
 export class NotificationsService {
   constructor(
-    private readonly notificationRepository: NotificationRepository,
-    private readonly preferenceRepository: NotificationPreferenceRepository,
-    private readonly deviceRepository: NotificationDeviceRepository,
+    private readonly repository: NotificationRepository,
+    private readonly expoPush: ExpoPushService,
   ) {}
 
-  list(orgId: string, membershipId: string): Promise<NotificationRecord[]> {
-    return this.notificationRepository.listForMembership(orgId, membershipId);
+  list(orgId: string, membershipId: string) {
+    return this.repository.listForMember(orgId, membershipId);
   }
 
-  async markRead(orgId: string, membershipId: string, id: string): Promise<NotificationRecord> {
-    const record = await this.notificationRepository.findById(orgId, id);
-    if (!record || record.membershipId !== membershipId) {
-      throw new NotificationNotFoundError();
+  getPreferences(orgId: string, membershipId: string) {
+    return this.repository.getPreferences(orgId, membershipId);
+  }
+
+  updatePreferences(orgId: string, membershipId: string, prefs: NotificationPreferenceRecord) {
+    return this.repository.updatePreferences(orgId, membershipId, prefs);
+  }
+
+  registerDevice(orgId: string, membershipId: string, expoPushToken: string) {
+    return this.repository.registerDevice(orgId, membershipId, expoPushToken);
+  }
+
+  unregisterDevice(orgId: string, membershipId: string, expoPushToken?: string) {
+    return this.repository.unregisterDevice(orgId, membershipId, expoPushToken);
+  }
+
+  async deliver(
+    orgId: string,
+    membershipId: string,
+    category: NotificationCategory,
+    title: string,
+    body: string,
+  ): Promise<void> {
+    const prefs = await this.repository.getPreferences(orgId, membershipId);
+    if (!this.isCategoryEnabled(prefs, category)) return;
+
+    await this.repository.create(orgId, { membershipId, category, title, body });
+    const tokens = await this.repository.listDeviceTokens(orgId, membershipId);
+    await this.expoPush.send(tokens, title, body);
+  }
+
+  async deliverToAllMembers(
+    orgId: string,
+    category: NotificationCategory,
+    title: string,
+    body: string,
+  ): Promise<void> {
+    const membershipIds = await this.repository.listActiveMemberIds(orgId);
+    await Promise.all(membershipIds.map((membershipId) => this.deliver(orgId, membershipId, category, title, body)));
+  }
+
+  private isCategoryEnabled(prefs: NotificationPreferenceRecord, category: NotificationCategory): boolean {
+    switch (category) {
+      case 'payment_confirmation':
+        return prefs.paymentConfirmations;
+      case 'contribution_reminder':
+        return prefs.contributionReminders;
+      case 'meeting_reminder':
+        return prefs.meetingReminders;
+      case 'announcement':
+        return prefs.announcements;
+      default:
+        return true;
     }
-    return this.notificationRepository.markRead(id);
-  }
-
-  getPreferences(orgId: string, membershipId: string): Promise<NotificationPreferenceRecord> {
-    return this.preferenceRepository.ensure(orgId, membershipId);
-  }
-
-  updatePreferences(orgId: string, membershipId: string, input: UpdateNotificationPreferenceInput): Promise<NotificationPreferenceRecord> {
-    return this.preferenceRepository.update(orgId, membershipId, input);
-  }
-
-  registerDevice(orgId: string, membershipId: string, expoPushToken: string): Promise<void> {
-    return this.deviceRepository.register(orgId, membershipId, expoPushToken);
-  }
-
-  unregisterDevice(orgId: string, membershipId: string): Promise<void> {
-    return this.deviceRepository.unregisterAllForMembership(orgId, membershipId);
   }
 }

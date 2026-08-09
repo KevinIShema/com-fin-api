@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { EVENT_NAMES } from '../../common/events/event-names.constants';
 import { AccountService } from '../ledger/account.service';
 import { LedgerService } from '../ledger/ledger.service';
+import { ReceiptService } from '../ledger/payments.service';
 import { bigintToSafeNumber } from '../../common/money/bigint-number';
 import { PaymentClaimRepository, type ListPaymentClaimsFilter } from './repositories/payment-claim.repository';
 import { ClaimMembershipMismatchError, PaymentClaimNotFoundError, PaymentClaimNotPendingError } from './domain/pending-contribution.errors';
@@ -47,6 +50,8 @@ export class PendingContributionsService {
     private readonly repository: PaymentClaimRepository,
     private readonly accountService: AccountService,
     private readonly ledgerService: LedgerService,
+    private readonly receiptService: ReceiptService,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   async list(
@@ -119,6 +124,7 @@ export class PendingContributionsService {
       // successful first response would incorrectly 409 instead of replaying.
       const existingTransaction = await this.ledgerService.findByIdempotencyKey(orgId, idempotencyKey);
       if (existingTransaction && existingTransaction.id === claim.resultingTransactionId) {
+        await this.receiptService.issueForTransaction(orgId, existingTransaction.id, claim.membershipId);
         return this.toView(claim);
       }
       throw new PaymentClaimNotPendingError(claim.status);
@@ -142,6 +148,14 @@ export class PendingContributionsService {
     });
 
     const updated = await this.repository.markVerified(id, caller.userId, posted.id);
+    await this.receiptService.issueForTransaction(orgId, posted.id, claim.membershipId);
+    if (!posted.replayed) {
+      this.eventEmitter.emit(EVENT_NAMES.PAYMENT_CLAIM_CONFIRMED, {
+        orgId,
+        membershipId: claim.membershipId,
+        amount: claim.claimedAmount,
+      });
+    }
     return this.toView(updated);
   }
 

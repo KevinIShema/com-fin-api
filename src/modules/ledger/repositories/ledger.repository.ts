@@ -1,25 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { TenantContextService } from '../../../common/tenancy/tenant-context.service';
-import type {
-  LedgerEntryRecord,
-  PostedTransaction,
-  PostTransactionCommand,
-  TransactionReversalRecord,
-  TransactionType,
-} from '../domain/ledger.types';
-
-export interface ListAccountEntriesFilter {
-  page: number;
-  pageSize: number;
-}
-
-export interface ListTransactionsFilter {
-  transactionType?: TransactionType;
-  occurredAfter?: Date;
-  occurredBefore?: Date;
-  page: number;
-  pageSize: number;
-}
+import type { LedgerEntryRecord, PostedTransaction, PostTransactionCommand, TransactionRecord } from '../domain/ledger.types';
 
 /**
  * The ONLY code path in the entire application permitted to write `transaction` or
@@ -75,86 +56,123 @@ export class LedgerRepository {
     return { debit: debit._sum.amount ?? 0n, credit: credit._sum.amount ?? 0n };
   }
 
-  /** Every leg ever posted against this one account — the "my transaction history" view (statements' own use case, generalized). */
-  async listEntriesForAccount(
+  async listTransactions(
     orgId: string,
-    accountId: string,
-    filter: ListAccountEntriesFilter,
-  ): Promise<{ items: LedgerEntryRecord[]; total: number }> {
+    filter: { page: number; pageSize: number },
+  ): Promise<{ items: TransactionRecord[]; total: number }> {
     const tx = this.tenantContext.getClient();
-    const where = { orgId, accountId };
-    const [rows, total] = await Promise.all([
-      tx.ledgerEntry.findMany({
-        where,
-        include: { transaction: { select: { transactionType: true, description: true, occurredAt: true } } },
-        orderBy: { createdAt: 'desc' },
-        skip: (filter.page - 1) * filter.pageSize,
-        take: filter.pageSize,
-      }),
-      tx.ledgerEntry.count({ where }),
-    ]);
-    return {
-      items: rows.map((row) => ({
-        id: row.id,
-        accountId: row.accountId,
-        direction: row.direction as LedgerEntryRecord['direction'],
-        amount: row.amount,
-        createdAt: row.createdAt,
-        transactionId: row.transactionId,
-        transactionType: row.transaction.transactionType as TransactionType,
-        transactionDescription: row.transaction.description,
-        occurredAt: row.transaction.occurredAt,
-      })),
-      total,
-    };
-  }
-
-  /** Org-wide, not account-scoped — staff browsing the whole ledger, not one member's account (see listEntriesForAccount for that). */
-  async listTransactions(orgId: string, filter: ListTransactionsFilter): Promise<{ items: PostedTransaction[]; total: number }> {
-    const tx = this.tenantContext.getClient();
-    const where = {
-      orgId,
-      ...(filter.transactionType ? { transactionType: filter.transactionType } : {}),
-      ...(filter.occurredAfter || filter.occurredBefore
-        ? { occurredAt: { ...(filter.occurredAfter ? { gte: filter.occurredAfter } : {}), ...(filter.occurredBefore ? { lte: filter.occurredBefore } : {}) } }
-        : {}),
-    };
     const [rows, total] = await Promise.all([
       tx.transaction.findMany({
-        where,
-        include: { ledgerEntries: true },
+        where: { orgId },
         orderBy: { occurredAt: 'desc' },
         skip: (filter.page - 1) * filter.pageSize,
         take: filter.pageSize,
       }),
-      tx.transaction.count({ where }),
+      tx.transaction.count({ where: { orgId } }),
     ]);
-    return { items: rows.map((row) => this.toPostedTransaction(row, false)), total };
+    return { items: rows.map(this.toTransactionRecord), total };
   }
 
-  async findById(orgId: string, id: string): Promise<PostedTransaction | null> {
+  async findTransactionById(orgId: string, transactionId: string): Promise<TransactionRecord | null> {
     const tx = this.tenantContext.getClient();
-    const found = await tx.transaction.findFirst({ where: { id, orgId }, include: { ledgerEntries: true } });
-    return found ? this.toPostedTransaction(found, false) : null;
+    const row = await tx.transaction.findFirst({ where: { id: transactionId, orgId } });
+    return row ? this.toTransactionRecord(row) : null;
   }
 
-  async findReversalForOriginal(orgId: string, originalTransactionId: string): Promise<TransactionReversalRecord | null> {
-    const tx = this.tenantContext.getClient();
-    const row = await tx.transactionReversal.findFirst({ where: { orgId, originalTransactionId } });
-    return row;
-  }
-
-  async recordReversal(
+  async listMemberContributionTransactions(
     orgId: string,
-    originalTransactionId: string,
-    reversalTransactionId: string,
-    reason: string,
-    initiatedByUserId: string,
-  ): Promise<TransactionReversalRecord> {
+    accountId: string,
+    limit: number,
+  ): Promise<
+    {
+      id: string;
+      orgId: string;
+      transactionType: string;
+      description: string | null;
+      amount: number;
+      status: string;
+      occurredAt: Date;
+    }[]
+  > {
     const tx = this.tenantContext.getClient();
-    return tx.transactionReversal.create({
-      data: { orgId, originalTransactionId, reversalTransactionId, reason, initiatedByUserId },
+    const rows = await tx.ledgerEntry.findMany({
+      where: { orgId, accountId },
+      orderBy: { createdAt: 'desc' },
+      include: { transaction: true },
+      take: limit * 4,
     });
+    const seen = new Set<string>();
+    const items: {
+      id: string;
+      orgId: string;
+      transactionType: string;
+      description: string | null;
+      amount: number;
+      status: string;
+      occurredAt: Date;
+    }[] = [];
+
+    for (const row of rows) {
+      if (seen.has(row.transactionId)) continue;
+      seen.add(row.transactionId);
+      const legs = await tx.ledgerEntry.findMany({ where: { accountId, transactionId: row.transactionId } });
+      let signed = 0n;
+      for (const leg of legs) {
+        signed += leg.direction === 'credit' ? leg.amount : -leg.amount;
+      }
+      items.push({
+        id: row.transaction.id,
+        orgId: row.transaction.orgId,
+        transactionType: row.transaction.transactionType,
+        description: row.transaction.description,
+        amount: Number(signed),
+        status: 'completed',
+        occurredAt: row.transaction.occurredAt,
+      });
+      if (items.length >= limit) break;
+    }
+    return items;
+  }
+
+  async listLedgerEntriesForTransaction(orgId: string, transactionId: string): Promise<LedgerEntryRecord[]> {
+    const tx = this.tenantContext.getClient();
+    const txn = await tx.transaction.findFirst({ where: { id: transactionId, orgId } });
+    if (!txn) return [];
+    const rows = await tx.ledgerEntry.findMany({
+      where: { orgId, transactionId },
+      orderBy: { createdAt: 'asc' },
+    });
+    return rows.map((row) => ({
+      id: row.id,
+      orgId: row.orgId,
+      transactionId: row.transactionId,
+      accountId: row.accountId,
+      direction: row.direction as 'debit' | 'credit',
+      amount: row.amount,
+      createdAt: row.createdAt,
+    }));
+  }
+
+  private toTransactionRecord(row: {
+    id: string;
+    orgId: string;
+    transactionType: string;
+    description: string | null;
+    idempotencyKey: string;
+    initiatedBy: string;
+    occurredAt: Date;
+    createdAt: Date;
+  }): TransactionRecord {
+    return {
+      id: row.id,
+      orgId: row.orgId,
+      transactionType: row.transactionType,
+      description: row.description,
+      idempotencyKey: row.idempotencyKey,
+      initiatedBy: row.initiatedBy,
+      occurredAt: row.occurredAt,
+      createdAt: row.createdAt,
+    };
   }
 
   private toPostedTransaction(

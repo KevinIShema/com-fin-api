@@ -11,6 +11,6 @@ import { OrganisationModuleRepository } from './repositories/organisation-module
   imports: [AuthModule, MembershipsModule],
   controllers: [OrganisationsController],
   providers: [OrganisationsService, OrganisationLifecycleService, OrganisationRepository, OrganisationModuleRepository],
-  exports: [OrganisationRepository],
+  exports: [OrganisationRepository, OrganisationModuleRepository],
 })
 export class OrganisationsModule {}

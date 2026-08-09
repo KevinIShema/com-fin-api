@@ -15,6 +15,7 @@ export const EVENT_NAMES = {
   ROTATION_QUEUE_SKIPPED: 'rotation_queue.skipped',
   ROTATION_QUEUE_REPLACED: 'rotation_queue.replaced',
   MEETING_FINALIZED: 'meeting.finalized',
+  MEETING_SCHEDULED: 'meeting.scheduled',
   PAYMENT_CLAIM_SUBMITTED: 'payment_claim.submitted',
   PAYMENT_CLAIM_CONFIRMED: 'payment_claim.confirmed',
   PAYMENT_CLAIM_REJECTED: 'payment_claim.rejected',

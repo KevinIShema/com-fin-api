@@ -1,23 +1,16 @@
-import { Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
+import { Controller, Get, NotFoundException, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { CurrentOrg } from '../../common/tenancy/decorators/current-org.decorator';
 import { RequiresPermission } from '../../common/rbac/decorators/requires-permission.decorator';
 import { assertOrgMatch } from '../../common/tenancy/assert-org-match';
 import type { TenantRequestContext } from '../../common/auth/jwt-payload.interface';
-import { PaginationQueryDto } from '../../common/pagination/pagination-query.dto';
+import { bigintToSafeNumber } from '../../common/money/bigint-number';
 import { AccountService } from './account.service';
+import { ListAccountsQueryDto } from './dto/list-accounts.query.dto';
+import { AccountBalanceResponseDto } from './dto/account-balance.response.dto';
 import { AccountListResponseDto } from './dto/account.response.dto';
 
-/**
- * Org-scoped, matching every other module's `organisations/:orgId/...`
- * convention — kept separate from LedgerController (`/ledger/...`, a
- * pre-existing outlier not following that convention) rather than migrating
- * that controller's existing, already-in-use routes. Exists to unblock
- * com-fin-admin's member profile balance display
- * (features/members/hooks.ts's useOrgMemberSavingsAccount), which already
- * calls useAccounts(orgId) against this exact path — a 404 today.
- */
-@ApiTags('ledger')
+@ApiTags('payments')
 @ApiBearerAuth('access-token')
 @ApiSecurity('selected-org')
 @Controller({ path: 'organisations/:orgId/accounts', version: '1' })
@@ -25,17 +18,38 @@ export class AccountsController {
   constructor(private readonly accountService: AccountService) {}
 
   @Get()
-  @RequiresPermission('read', 'Account')
+  @RequiresPermission('read', 'LedgerEntry')
   @ApiOkResponse({ type: AccountListResponseDto })
   async list(
     @CurrentOrg() tenant: TenantRequestContext,
     @Param('orgId', ParseUUIDPipe) orgId: string,
-    @Query() query: PaginationQueryDto,
+    @Query() query: ListAccountsQueryDto,
   ): Promise<AccountListResponseDto> {
     assertOrgMatch(orgId, tenant);
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 20;
-    const { items, total } = await this.accountService.listAccounts(orgId, page, pageSize);
+    const { items, total } = await this.accountService.list(orgId, { page, pageSize });
     return { data: items, page, pageSize, total };
+  }
+
+  @Get(':accountId/balance')
+  @RequiresPermission('read', 'LedgerEntry')
+  @ApiOkResponse({ type: AccountBalanceResponseDto })
+  async getBalance(
+    @CurrentOrg() tenant: TenantRequestContext,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('accountId', ParseUUIDPipe) accountId: string,
+  ): Promise<AccountBalanceResponseDto> {
+    assertOrgMatch(orgId, tenant);
+    const account = await this.accountService.findById(orgId, accountId);
+    if (!account) {
+      throw new NotFoundException('Account not found.');
+    }
+    const balance = await this.accountService.getBalance(orgId, accountId);
+    return {
+      accountId,
+      balance: bigintToSafeNumber(balance),
+      asOf: new Date(),
+    };
   }
 }

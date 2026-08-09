@@ -14,7 +14,6 @@ export interface MeetingRecord {
   updatedAt: Date;
 }
 
-/** Includes memberFullName (joined from User) — the OpenAPI-declared Attendance shape, not just the raw attendance row. */
 export interface AttendanceRecord {
   id: string;
   orgId: string;

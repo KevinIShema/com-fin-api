@@ -2,6 +2,7 @@ import { Body, Controller, ForbiddenException, HttpCode, HttpStatus, Param, Pars
 import { ApiBearerAuth, ApiOkResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { CurrentOrg } from '../../common/tenancy/decorators/current-org.decorator';
 import { RequiresPermission } from '../../common/rbac/decorators/requires-permission.decorator';
+import { RequiresModule } from '../../common/rbac/decorators/requires-module.decorator';
 import { assertOrgMatch } from '../../common/tenancy/assert-org-match';
 import type { TenantRequestContext } from '../../common/auth/jwt-payload.interface';
 import { StatementsService } from './statements.service';
@@ -12,6 +13,7 @@ import { StatementAccessDeniedError } from './domain/statement.errors';
 @ApiTags('statements')
 @ApiBearerAuth('access-token')
 @ApiSecurity('selected-org')
+@RequiresModule('savings')
 @Controller({ path: 'organisations/:orgId/statements', version: '1' })
 export class StatementsController {
   constructor(private readonly service: StatementsService) {}

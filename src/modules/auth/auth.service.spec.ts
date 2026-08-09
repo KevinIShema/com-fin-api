@@ -34,6 +34,8 @@ describe('AuthService', () => {
     fullName: 'Jane Uwimana',
     preferredLanguage: 'rw',
     status: 'active',
+    createdAt: new Date('2026-01-01'),
+    updatedAt: new Date('2026-01-01'),
   };
 
   const membership: ActiveMembershipRecord = {
@@ -198,7 +200,7 @@ describe('AuthService', () => {
       const staffUser = { ...activeUser, phone: '+250788000000' };
       userRepository.findByEmailOrPhone.mockResolvedValue(staffUser);
       passwordService.verify.mockResolvedValue(true);
-      platformMembershipLookupRepository.findActiveRoleKeyForUser.mockResolvedValue('platform_support');
+      platformMembershipLookupRepository.findActiveRoleKeyForUser.mockResolvedValue('platform_admin');
 
       await expect(
         service.login({ identifier: '+250788000000', password: 'password123' }),

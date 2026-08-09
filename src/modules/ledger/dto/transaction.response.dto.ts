@@ -1,17 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-
-const TRANSACTION_TYPES = ['contribution', 'rotation_payout', 'fee', 'correction', 'manual_adjustment', 'loan_disbursement', 'loan_repayment'];
-
-class PostingLegResponseDto {
-  @ApiProperty({ format: 'uuid' })
-  accountId!: string;
-
-  @ApiProperty({ enum: ['debit', 'credit'] })
-  direction!: string;
-
-  @ApiProperty({ description: 'Whole RWF.', example: '5000' })
-  amount!: string;
-}
+import { ApiProperty } from '@nestjs/swagger';
 
 export class TransactionResponseDto {
   @ApiProperty({ format: 'uuid' })
@@ -20,10 +7,12 @@ export class TransactionResponseDto {
   @ApiProperty({ format: 'uuid' })
   orgId!: string;
 
-  @ApiProperty({ enum: TRANSACTION_TYPES })
+  @ApiProperty({
+    enum: ['contribution', 'rotation_payout', 'fee', 'correction', 'manual_adjustment', 'loan_disbursement'],
+  })
   transactionType!: string;
 
-  @ApiPropertyOptional({ nullable: true })
+  @ApiProperty({ nullable: true })
   description!: string | null;
 
   @ApiProperty()
@@ -35,8 +24,8 @@ export class TransactionResponseDto {
   @ApiProperty()
   occurredAt!: Date;
 
-  @ApiProperty({ type: [PostingLegResponseDto] })
-  legs!: PostingLegResponseDto[];
+  @ApiProperty()
+  createdAt!: Date;
 }
 
 export class TransactionListResponseDto {
@@ -51,4 +40,27 @@ export class TransactionListResponseDto {
 
   @ApiProperty()
   total!: number;
+}
+
+export class LedgerEntryResponseDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ format: 'uuid' })
+  orgId!: string;
+
+  @ApiProperty({ format: 'uuid' })
+  transactionId!: string;
+
+  @ApiProperty({ format: 'uuid' })
+  accountId!: string;
+
+  @ApiProperty({ enum: ['debit', 'credit'] })
+  direction!: string;
+
+  @ApiProperty({ description: 'Whole RWF.' })
+  amount!: number;
+
+  @ApiProperty()
+  createdAt!: Date;
 }

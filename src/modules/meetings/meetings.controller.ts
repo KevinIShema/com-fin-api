@@ -1,25 +1,46 @@
-import { Body, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  ConflictException,
+  Controller,
+  Get,
+  NotFoundException,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiCreatedResponse, ApiOkResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { CurrentOrg } from '../../common/tenancy/decorators/current-org.decorator';
 import { RequiresPermission } from '../../common/rbac/decorators/requires-permission.decorator';
+import { RequiresModule } from '../../common/rbac/decorators/requires-module.decorator';
 import { Audited } from '../../common/audit/decorators/audited.decorator';
 import { assertOrgMatch } from '../../common/tenancy/assert-org-match';
 import type { TenantRequestContext } from '../../common/auth/jwt-payload.interface';
+import { MeetingFinalizedError, MeetingNotFoundError } from './domain/meeting.errors';
+import {
+  CreateMeetingDto,
+  ListMeetingsQueryDto,
+  RecordAttendanceDto,
+  UpdateMeetingDto,
+} from './dto/meeting.dto';
+import { AttendanceResponseDto, MeetingListResponseDto, MeetingResponseDto } from './dto/meeting.response.dto';
 import { MeetingsService } from './meetings.service';
-import { CreateMeetingDto } from './dto/create-meeting.dto';
-import { UpdateMeetingDto } from './dto/update-meeting.dto';
-import { RecordAttendanceDto } from './dto/record-attendance.dto';
-import { ListMeetingsQueryDto } from './dto/list-meetings.query.dto';
-import { MeetingListResponseDto, MeetingResponseDto } from './dto/meeting.response.dto';
-import { AttendanceResponseDto } from './dto/attendance.response.dto';
-import { MeetingNotFoundError } from './domain/meeting.errors';
+import { MemberMeetingsService } from '../member-portal/member-meetings.service';
+import { assertMemberCaller } from '../member-portal/member-memberships.service';
+import { MemberMeetingResponseDto } from '../member-portal/dto/member-meeting.response.dto';
+import { MemberRsvpDto } from '../member-portal/dto/member-query.dto';
 
 @ApiTags('meetings')
 @ApiBearerAuth('access-token')
 @ApiSecurity('selected-org')
+@RequiresModule('meetings')
 @Controller({ path: 'organisations/:orgId/meetings', version: '1' })
 export class MeetingsController {
-  constructor(private readonly service: MeetingsService) {}
+  constructor(
+    private readonly meetingsService: MeetingsService,
+    private readonly memberMeetingsService: MemberMeetingsService,
+  ) {}
 
   @Get()
   @RequiresPermission('read', 'Meeting')
@@ -28,12 +49,31 @@ export class MeetingsController {
     @CurrentOrg() tenant: TenantRequestContext,
     @Param('orgId', ParseUUIDPipe) orgId: string,
     @Query() query: ListMeetingsQueryDto,
-  ): Promise<MeetingListResponseDto> {
+  ): Promise<MeetingListResponseDto | MemberMeetingResponseDto[]> {
     assertOrgMatch(orgId, tenant);
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 20;
-    const { items, total } = await this.service.list(orgId, { page, pageSize });
+    if (tenant.roleKey === 'member') {
+      assertMemberCaller(tenant);
+      const items = await this.memberMeetingsService.listForMember(orgId, tenant.membershipId, { page, pageSize });
+      return items.sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime());
+    }
+    const { items, total } = await this.meetingsService.list(orgId, { page, pageSize });
     return { data: items, page, pageSize, total };
+  }
+
+  @Post(':meetingId/rsvp')
+  @RequiresPermission('update', 'MeetingRsvp')
+  @ApiOkResponse({ type: MemberMeetingResponseDto })
+  async rsvp(
+    @CurrentOrg() tenant: TenantRequestContext,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('meetingId', ParseUUIDPipe) meetingId: string,
+    @Body() dto: MemberRsvpDto,
+  ): Promise<MemberMeetingResponseDto> {
+    assertOrgMatch(orgId, tenant);
+    assertMemberCaller(tenant);
+    return this.runOrThrow(() => this.memberMeetingsService.rsvp(orgId, tenant.membershipId, meetingId, dto.status));
   }
 
   @Post()
@@ -46,7 +86,7 @@ export class MeetingsController {
     @Body() dto: CreateMeetingDto,
   ): Promise<MeetingResponseDto> {
     assertOrgMatch(orgId, tenant);
-    return this.service.create(orgId, dto);
+    return this.meetingsService.create(orgId, dto);
   }
 
   @Get(':meetingId')
@@ -58,7 +98,7 @@ export class MeetingsController {
     @Param('meetingId', ParseUUIDPipe) meetingId: string,
   ): Promise<MeetingResponseDto> {
     assertOrgMatch(orgId, tenant);
-    return this.getOrThrow(orgId, meetingId);
+    return this.runOrThrow(() => this.meetingsService.get(orgId, meetingId));
   }
 
   @Patch(':meetingId')
@@ -72,12 +112,7 @@ export class MeetingsController {
     @Body() dto: UpdateMeetingDto,
   ): Promise<MeetingResponseDto> {
     assertOrgMatch(orgId, tenant);
-    try {
-      return await this.service.update(orgId, meetingId, dto);
-    } catch (err) {
-      if (err instanceof MeetingNotFoundError) throw new NotFoundException(err.message, { cause: err });
-      throw err;
-    }
+    return this.runOrThrow(() => this.meetingsService.update(orgId, meetingId, dto));
   }
 
   @Get(':meetingId/attendance')
@@ -89,16 +124,11 @@ export class MeetingsController {
     @Param('meetingId', ParseUUIDPipe) meetingId: string,
   ): Promise<AttendanceResponseDto[]> {
     assertOrgMatch(orgId, tenant);
-    try {
-      return await this.service.listAttendance(orgId, meetingId);
-    } catch (err) {
-      if (err instanceof MeetingNotFoundError) throw new NotFoundException(err.message, { cause: err });
-      throw err;
-    }
+    return this.runOrThrow(() => this.meetingsService.listAttendance(orgId, meetingId));
   }
 
   @Post(':meetingId/attendance')
-  @RequiresPermission('create', 'Attendance')
+  @RequiresPermission('update', 'Attendance')
   @Audited('attendance.record', 'Attendance')
   @ApiOkResponse({ type: [AttendanceResponseDto] })
   async recordAttendance(
@@ -108,23 +138,21 @@ export class MeetingsController {
     @Body() dto: RecordAttendanceDto,
   ): Promise<AttendanceResponseDto[]> {
     assertOrgMatch(orgId, tenant);
-    try {
-      return await this.service.recordAttendance(
+    return this.runOrThrow(() =>
+      this.meetingsService.recordAttendance(
         orgId,
         meetingId,
-        dto.records.map((r) => ({ membershipId: r.membershipId, status: r.status as 'present' | 'absent' | 'excused' })),
-      );
-    } catch (err) {
-      if (err instanceof MeetingNotFoundError) throw new NotFoundException(err.message, { cause: err });
-      throw err;
-    }
+        dto.records.map((record) => ({ membershipId: record.membershipId, status: record.status })),
+      ),
+    );
   }
 
-  private async getOrThrow(orgId: string, meetingId: string): Promise<MeetingResponseDto> {
+  private async runOrThrow<T>(fn: () => Promise<T>): Promise<T> {
     try {
-      return await this.service.get(orgId, meetingId);
+      return await fn();
     } catch (err) {
       if (err instanceof MeetingNotFoundError) throw new NotFoundException(err.message, { cause: err });
+      if (err instanceof MeetingFinalizedError) throw new ConflictException(err.message, { cause: err });
       throw err;
     }
   }

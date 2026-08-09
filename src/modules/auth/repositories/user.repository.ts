@@ -43,19 +43,22 @@ export class UserRepository {
         phone: input.phone ?? null,
         passwordHash: input.passwordHash,
         fullName: input.fullName,
-        preferredLanguage: input.preferredLanguage ?? 'en',
+        preferredLanguage: input.preferredLanguage ?? 'rw',
       },
     });
     return this.toUserRecord(row);
   }
 
-  async updatePasswordHash(userId: string, passwordHash: string): Promise<void> {
-    await this.prisma.user.update({ where: { id: userId }, data: { passwordHash } });
-  }
-
-  /** Self-service only — see AuthController's PATCH /auth/me/language doc comment. */
-  async updatePreferredLanguage(userId: string, preferredLanguage: 'en' | 'rw'): Promise<void> {
-    await this.prisma.user.update({ where: { id: userId }, data: { preferredLanguage } });
+  async updatePreferredLanguage(userId: string, language: 'en' | 'rw'): Promise<UserRecord | null> {
+    try {
+      const row = await this.prisma.user.update({
+        where: { id: userId },
+        data: { preferredLanguage: language },
+      });
+      return this.toUserRecord(row);
+    } catch {
+      return null;
+    }
   }
 
   private toUserRecord(row: {
@@ -66,6 +69,8 @@ export class UserRepository {
     fullName: string;
     preferredLanguage: string;
     status: string;
+    createdAt: Date;
+    updatedAt: Date;
   }): UserRecord {
     return {
       id: row.id,
@@ -75,6 +80,8 @@ export class UserRepository {
       fullName: row.fullName,
       preferredLanguage: row.preferredLanguage as 'en' | 'rw',
       status: row.status as 'active' | 'suspended' | 'deactivated',
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
     };
   }
 }

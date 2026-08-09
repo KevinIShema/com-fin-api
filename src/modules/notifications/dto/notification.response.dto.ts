@@ -1,13 +1,10 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty } from '@nestjs/swagger';
 
-const CATEGORIES = ['payment_confirmation', 'contribution_reminder', 'meeting_reminder', 'announcement'];
-
-/** Matches the Member App's AppNotification contract exactly (lib/api/types.ts). */
 export class NotificationResponseDto {
-  @ApiProperty({ format: 'uuid' })
+  @ApiProperty()
   id!: string;
 
-  @ApiProperty({ enum: CATEGORIES })
+  @ApiProperty({ enum: ['payment_confirmation', 'contribution_reminder', 'meeting_reminder', 'announcement'] })
   category!: string;
 
   @ApiProperty()
@@ -19,6 +16,20 @@ export class NotificationResponseDto {
   @ApiProperty()
   createdAt!: Date;
 
-  @ApiPropertyOptional({ nullable: true })
+  @ApiProperty({ nullable: true })
   readAt!: Date | null;
+}
+
+export class NotificationPreferenceDto {
+  @ApiProperty()
+  paymentConfirmations!: boolean;
+
+  @ApiProperty()
+  contributionReminders!: boolean;
+
+  @ApiProperty()
+  meetingReminders!: boolean;
+
+  @ApiProperty()
+  announcements!: boolean;
 }
