@@ -1,9 +1,15 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { LedgerRepository } from './repositories/ledger.repository';
+import { LedgerRepository, type ListAccountEntriesFilter, type ListTransactionsFilter } from './repositories/ledger.repository';
 import { AccountRepository } from './repositories/account.repository';
-import type { PostedTransaction, PostTransactionCommand } from './domain/ledger.types';
-import { InvalidPostingLegError, LedgerImbalanceError, CrossOrganisationAccountError } from './domain/ledger.errors';
+import type { LedgerEntryRecord, PostedTransaction, PostTransactionCommand } from './domain/ledger.types';
+import {
+  InvalidPostingLegError,
+  LedgerImbalanceError,
+  CrossOrganisationAccountError,
+  TransactionAlreadyReversedError,
+  TransactionNotFoundError,
+} from './domain/ledger.errors';
 import { EVENT_NAMES } from '../../common/events/event-names.constants';
 
 export interface LedgerTransactionPostedEvent {
@@ -65,6 +71,77 @@ export class LedgerService {
     }
     const { debit, credit } = await this.ledgerRepository.sumEntriesByDirection(accountId);
     return account.normalBalanceSide === 'credit' ? credit - debit : debit - credit;
+  }
+
+  async listAccountEntries(
+    orgId: string,
+    accountId: string,
+    filter: ListAccountEntriesFilter,
+  ): Promise<{ items: LedgerEntryRecord[]; total: number }> {
+    const account = await this.accountRepository.findById(orgId, accountId);
+    if (!account) {
+      throw new CrossOrganisationAccountError(accountId);
+    }
+    return this.ledgerRepository.listEntriesForAccount(orgId, accountId, filter);
+  }
+
+  /** Org-wide transaction browsing for the Admin Portal's general Ledger page — not scoped to one account. */
+  async listTransactions(orgId: string, filter: ListTransactionsFilter): Promise<{ items: PostedTransaction[]; total: number }> {
+    return this.ledgerRepository.listTransactions(orgId, filter);
+  }
+
+  async getTransaction(orgId: string, id: string): Promise<PostedTransaction> {
+    const transaction = await this.ledgerRepository.findById(orgId, id);
+    if (!transaction) {
+      throw new TransactionNotFoundError();
+    }
+    return transaction;
+  }
+
+  /**
+   * A compensating entry, never an edit/delete of the original (the ledger
+   * stays append-only — see CaslAbilityFactory's own doc comment on this).
+   * Builds the exact debit/credit mirror of the original's legs and posts it
+   * through postTransaction() itself, reusing its zero-sum + idempotency
+   * validation rather than reimplementing it. A transaction can only be
+   * reversed once — TransactionReversal.originalTransactionId is unique.
+   */
+  async reverseTransaction(
+    orgId: string,
+    originalTransactionId: string,
+    reason: string,
+    initiatedByUserId: string,
+    idempotencyKey: string,
+  ): Promise<PostedTransaction> {
+    const original = await this.ledgerRepository.findById(orgId, originalTransactionId);
+    if (!original) {
+      throw new TransactionNotFoundError();
+    }
+
+    const existingReversal = await this.ledgerRepository.findReversalForOriginal(orgId, originalTransactionId);
+    if (existingReversal) {
+      const existingReplay = await this.ledgerRepository.findById(orgId, existingReversal.reversalTransactionId);
+      if (existingReplay) return existingReplay;
+      throw new TransactionAlreadyReversedError();
+    }
+
+    const mirroredLegs = original.legs.map((leg) => ({
+      accountId: leg.accountId,
+      direction: (leg.direction === 'debit' ? 'credit' : 'debit') as 'debit' | 'credit',
+      amount: leg.amount,
+    }));
+
+    const posted = await this.postTransaction({
+      orgId,
+      transactionType: 'correction',
+      description: `Reversal of transaction ${originalTransactionId}: ${reason}`,
+      idempotencyKey,
+      initiatedBy: initiatedByUserId,
+      legs: mirroredLegs,
+    });
+
+    await this.ledgerRepository.recordReversal(orgId, originalTransactionId, posted.id, reason, initiatedByUserId);
+    return posted;
   }
 
   private validateLegs(cmd: PostTransactionCommand): void {

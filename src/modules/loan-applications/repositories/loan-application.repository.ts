@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { TenantContextService } from '../../../common/tenancy/tenant-context.service';
 import type { LoanApplicationRecord } from '../domain/loan-application.types';
 
@@ -14,6 +15,8 @@ export interface CreateLoanApplicationInput {
   membershipId: string;
   requestedAmount: bigint;
   purpose: string;
+  interestRate?: number;
+  termMonths?: number;
 }
 
 @Injectable()
@@ -49,6 +52,8 @@ export class LoanApplicationRepository {
         membershipId: input.membershipId,
         requestedAmount: input.requestedAmount,
         purpose: input.purpose,
+        interestRate: input.interestRate ?? null,
+        termMonths: input.termMonths ?? null,
       },
     });
     return this.toRecord(row);
@@ -90,6 +95,8 @@ export class LoanApplicationRepository {
     membershipId: string;
     requestedAmount: bigint;
     purpose: string;
+    interestRate: Prisma.Decimal | null;
+    termMonths: number | null;
     status: string;
     decisionReason: string | null;
     reviewedByUserId: string | null;
@@ -104,6 +111,8 @@ export class LoanApplicationRepository {
       membershipId: row.membershipId,
       requestedAmount: row.requestedAmount,
       purpose: row.purpose,
+      interestRate: row.interestRate ? row.interestRate.toNumber() : null,
+      termMonths: row.termMonths,
       status: row.status as LoanApplicationRecord['status'],
       decisionReason: row.decisionReason,
       reviewedByUserId: row.reviewedByUserId,

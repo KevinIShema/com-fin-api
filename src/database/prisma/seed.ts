@@ -39,20 +39,29 @@ const ALL_SUBJECT_ACTIONS: Record<string, string[]> = {
   transaction: ['create', 'read'],
   ledger_entry: ['read'],
   contribution_schedule: ['create', 'read', 'update', 'delete'],
+  group: ['create', 'read', 'update', 'delete'],
   rotation_queue: ['create', 'read', 'update'],
   meeting: ['create', 'read', 'update', 'delete'],
   attendance: ['create', 'read', 'update'],
   receipt: ['create', 'read'],
   payment_claim: ['create', 'read', 'update'],
   loan_application: ['create', 'read', 'update'],
+  loan_repayment: ['create', 'read', 'update'],
+  notification: ['read', 'update'],
   audit_log: ['read'],
 };
 
 const ROLE_PERMISSION_GRANTS: Record<(typeof ORG_ROLES)[number]['key'], string[]> = {
-  // org_admin gets the full Phase 1 permission catalogue — the org's superuser.
-  org_admin: Object.entries(ALL_SUBJECT_ACTIONS).flatMap(([subject, actions]) =>
-    actions.map((action) => `${subject}:${action}`),
-  ),
+  // org_admin gets the full Phase 1 permission catalogue — the org's
+  // superuser — plus transaction:read/reverse explicitly: `transaction` was
+  // never a key in ALL_SUBJECT_ACTIONS (it's handled structurally in
+  // CaslAbilityFactory, not via the generic per-subject grant loop), so the
+  // org superuser needs these listed by hand, same as treasurer already does.
+  org_admin: [
+    ...Object.entries(ALL_SUBJECT_ACTIONS).flatMap(([subject, actions]) => actions.map((action) => `${subject}:${action}`)),
+    'transaction:read',
+    'transaction:reverse',
+  ],
   treasurer: [
     'organisation:read',
     'organisation_module:read',
@@ -60,10 +69,18 @@ const ROLE_PERMISSION_GRANTS: Record<(typeof ORG_ROLES)[number]['key'], string[]
     'account:read',
     'transaction:create',
     'transaction:read',
+    // Reversal is dangerous enough that it's worth calling out separately
+    // from create/read even though treasurer already has both — see
+    // ability.types.ts's Action type doc comment for why this is a distinct
+    // grant rather than implied by update/create.
+    'transaction:reverse',
     'ledger_entry:read',
     'contribution_schedule:create',
     'contribution_schedule:read',
     'contribution_schedule:update',
+    'group:create',
+    'group:read',
+    'group:update',
     'rotation_queue:create',
     'rotation_queue:read',
     'rotation_queue:update',
@@ -81,6 +98,12 @@ const ROLE_PERMISSION_GRANTS: Record<(typeof ORG_ROLES)[number]['key'], string[]
     // Staff only review — comment/approve/reject.
     'loan_application:read',
     'loan_application:update',
+    // Same reasoning as loan_application:create's absence, one line up —
+    // repayments are member-submitted only.
+    'loan_repayment:read',
+    'loan_repayment:update',
+    'notification:read',
+    'notification:update',
     'audit_log:read',
   ],
   secretary: [
@@ -93,21 +116,29 @@ const ROLE_PERMISSION_GRANTS: Record<(typeof ORG_ROLES)[number]['key'], string[]
     'attendance:read',
     'attendance:update',
     'contribution_schedule:read',
+    'group:read',
     'rotation_queue:read',
     'receipt:read',
+    'notification:read',
+    'notification:update',
   ],
   member: [
     'organisation:read',
     'membership:read',
     'contribution_schedule:read',
+    'group:read',
     'rotation_queue:read',
     'meeting:read',
     'attendance:read',
     'receipt:read',
+    'notification:read',
+    'notification:update',
     'payment_claim:create',
     'payment_claim:read',
     'loan_application:create',
     'loan_application:read',
+    'loan_repayment:create',
+    'loan_repayment:read',
   ],
 };
 
@@ -127,7 +158,7 @@ const SEED_EMAIL_DOMAIN = 'seed.test';
 // are reserved keys with no Phase-1 UI yet). Registration never enables these
 // automatically — platform staff must explicitly toggle each one — so without
 // this the admin portal's nav has nothing to show at all.
-const SEED_ORG_MODULE_KEYS = ['members', 'savings', 'meetings', 'rotation_queue'] as const;
+const SEED_ORG_MODULE_KEYS = ['members', 'savings', 'meetings', 'rotation_queue', 'loans'] as const;
 
 async function seedTestAccounts(): Promise<void> {
   const passwordHash = await argon2.hash(SEED_PASSWORD);
@@ -157,8 +188,12 @@ async function seedTestAccounts(): Promise<void> {
       const email = `${role.key}@${SEED_EMAIL_DOMAIN}`;
       const user = await prisma.user.upsert({
         where: { email },
-        update: { passwordHash },
-        create: { email, passwordHash, fullName: `Seed ${role.name}` },
+        // Explicit here (not just relying on the column default) so re-running
+        // seed against a DB seeded before the 'en' default lands still fixes
+        // these test accounts — preferredLanguage is otherwise strictly
+        // self-service, never assigned on a real user's behalf.
+        update: { passwordHash, preferredLanguage: 'en' },
+        create: { email, passwordHash, fullName: `Seed ${role.name}`, preferredLanguage: 'en' },
       });
       const roleRow = await prisma.role.findUniqueOrThrow({ where: { key: role.key } });
 
@@ -212,8 +247,8 @@ async function seedTestAccounts(): Promise<void> {
     const email = `${role.key}@${SEED_EMAIL_DOMAIN}`;
     const user = await prisma.user.upsert({
       where: { email },
-      update: { passwordHash },
-      create: { email, passwordHash, fullName: `Seed ${role.name}` },
+      update: { passwordHash, preferredLanguage: 'en' },
+      create: { email, passwordHash, fullName: `Seed ${role.name}`, preferredLanguage: 'en' },
     });
     const roleRow = await prisma.role.findUniqueOrThrow({ where: { key: role.key } });
     await prisma.platformMembership.upsert({

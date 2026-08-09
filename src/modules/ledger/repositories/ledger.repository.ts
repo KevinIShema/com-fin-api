@@ -1,6 +1,25 @@
 import { Injectable } from '@nestjs/common';
 import { TenantContextService } from '../../../common/tenancy/tenant-context.service';
-import type { PostedTransaction, PostTransactionCommand } from '../domain/ledger.types';
+import type {
+  LedgerEntryRecord,
+  PostedTransaction,
+  PostTransactionCommand,
+  TransactionReversalRecord,
+  TransactionType,
+} from '../domain/ledger.types';
+
+export interface ListAccountEntriesFilter {
+  page: number;
+  pageSize: number;
+}
+
+export interface ListTransactionsFilter {
+  transactionType?: TransactionType;
+  occurredAfter?: Date;
+  occurredBefore?: Date;
+  page: number;
+  pageSize: number;
+}
 
 /**
  * The ONLY code path in the entire application permitted to write `transaction` or
@@ -54,6 +73,88 @@ export class LedgerRepository {
       tx.ledgerEntry.aggregate({ where: { accountId, direction: 'credit' }, _sum: { amount: true } }),
     ]);
     return { debit: debit._sum.amount ?? 0n, credit: credit._sum.amount ?? 0n };
+  }
+
+  /** Every leg ever posted against this one account — the "my transaction history" view (statements' own use case, generalized). */
+  async listEntriesForAccount(
+    orgId: string,
+    accountId: string,
+    filter: ListAccountEntriesFilter,
+  ): Promise<{ items: LedgerEntryRecord[]; total: number }> {
+    const tx = this.tenantContext.getClient();
+    const where = { orgId, accountId };
+    const [rows, total] = await Promise.all([
+      tx.ledgerEntry.findMany({
+        where,
+        include: { transaction: { select: { transactionType: true, description: true, occurredAt: true } } },
+        orderBy: { createdAt: 'desc' },
+        skip: (filter.page - 1) * filter.pageSize,
+        take: filter.pageSize,
+      }),
+      tx.ledgerEntry.count({ where }),
+    ]);
+    return {
+      items: rows.map((row) => ({
+        id: row.id,
+        accountId: row.accountId,
+        direction: row.direction as LedgerEntryRecord['direction'],
+        amount: row.amount,
+        createdAt: row.createdAt,
+        transactionId: row.transactionId,
+        transactionType: row.transaction.transactionType as TransactionType,
+        transactionDescription: row.transaction.description,
+        occurredAt: row.transaction.occurredAt,
+      })),
+      total,
+    };
+  }
+
+  /** Org-wide, not account-scoped — staff browsing the whole ledger, not one member's account (see listEntriesForAccount for that). */
+  async listTransactions(orgId: string, filter: ListTransactionsFilter): Promise<{ items: PostedTransaction[]; total: number }> {
+    const tx = this.tenantContext.getClient();
+    const where = {
+      orgId,
+      ...(filter.transactionType ? { transactionType: filter.transactionType } : {}),
+      ...(filter.occurredAfter || filter.occurredBefore
+        ? { occurredAt: { ...(filter.occurredAfter ? { gte: filter.occurredAfter } : {}), ...(filter.occurredBefore ? { lte: filter.occurredBefore } : {}) } }
+        : {}),
+    };
+    const [rows, total] = await Promise.all([
+      tx.transaction.findMany({
+        where,
+        include: { ledgerEntries: true },
+        orderBy: { occurredAt: 'desc' },
+        skip: (filter.page - 1) * filter.pageSize,
+        take: filter.pageSize,
+      }),
+      tx.transaction.count({ where }),
+    ]);
+    return { items: rows.map((row) => this.toPostedTransaction(row, false)), total };
+  }
+
+  async findById(orgId: string, id: string): Promise<PostedTransaction | null> {
+    const tx = this.tenantContext.getClient();
+    const found = await tx.transaction.findFirst({ where: { id, orgId }, include: { ledgerEntries: true } });
+    return found ? this.toPostedTransaction(found, false) : null;
+  }
+
+  async findReversalForOriginal(orgId: string, originalTransactionId: string): Promise<TransactionReversalRecord | null> {
+    const tx = this.tenantContext.getClient();
+    const row = await tx.transactionReversal.findFirst({ where: { orgId, originalTransactionId } });
+    return row;
+  }
+
+  async recordReversal(
+    orgId: string,
+    originalTransactionId: string,
+    reversalTransactionId: string,
+    reason: string,
+    initiatedByUserId: string,
+  ): Promise<TransactionReversalRecord> {
+    const tx = this.tenantContext.getClient();
+    return tx.transactionReversal.create({
+      data: { orgId, originalTransactionId, reversalTransactionId, reason, initiatedByUserId },
+    });
   }
 
   private toPostedTransaction(

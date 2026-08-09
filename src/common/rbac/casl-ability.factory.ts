@@ -61,6 +61,12 @@ export class CaslAbilityFactory {
     if (grantedKeys.has('transaction:read')) {
       grant({ can }, 'read', 'Transaction', { orgId: subject.orgId });
     }
+    // 'reverse' is dangerous enough to warrant its own explicit grant, never
+    // implied by transaction:create/read — see role_permission seed data for
+    // who actually gets it (org_admin/treasurer, never member).
+    if (grantedKeys.has('transaction:reverse')) {
+      grant({ can }, 'reverse', 'Transaction', { orgId: subject.orgId });
+    }
     // The ledger is append-only for every role, regardless of granted permissions —
     // corrections are new reversing transactions, never edits or deletes.
     cannot(['update', 'delete'], 'Transaction');
@@ -87,6 +93,16 @@ export class CaslAbilityFactory {
     if (subject.roleKey === 'member') {
       grant({ can }, ['read', 'create'], 'PaymentClaim', { orgId: subject.orgId, membershipId: subject.membershipId });
       grant({ can }, ['read', 'create'], 'LoanApplication', { orgId: subject.orgId, membershipId: subject.membershipId });
+      grant({ can }, ['read', 'create'], 'LoanRepayment', { orgId: subject.orgId, membershipId: subject.membershipId });
+    }
+    // Notifications/preferences/devices are always the caller's own — every
+    // role that can reach the route sees only their own membership's rows,
+    // enforced the same way as PaymentClaim/LoanApplication above (the
+    // service itself, not this factory, does the actual instance filtering —
+    // see RequiresPermissionGuard's own doc comment on why this condition is
+    // documentation/client-ability-serialization, not the enforcement point).
+    if (grantedKeys.has('notification:read') || grantedKeys.has('notification:update')) {
+      grant({ can }, ['read', 'update'], 'Notification', { orgId: subject.orgId, membershipId: subject.membershipId });
     }
 
     return build();

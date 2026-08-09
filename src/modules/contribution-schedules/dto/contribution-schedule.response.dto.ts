@@ -7,6 +7,9 @@ export class ContributionScheduleResponseDto {
   @ApiProperty({ format: 'uuid' })
   orgId!: string;
 
+  @ApiProperty({ nullable: true, format: 'uuid' })
+  groupId!: string | null;
+
   @ApiProperty()
   name!: string;
 

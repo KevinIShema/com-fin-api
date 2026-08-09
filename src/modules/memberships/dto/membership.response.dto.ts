@@ -43,6 +43,12 @@ export class MembershipSummaryResponseDto {
   @ApiProperty()
   orgName!: string;
 
+  @ApiProperty({ nullable: true, format: 'uuid', description: 'null for ungrouped members and for all organisation staff (staff have no group concept).' })
+  groupId!: string | null;
+
+  @ApiProperty({ nullable: true })
+  groupName!: string | null;
+
   @ApiProperty({
     required: false,
     description: 'Present only on register when no explicit initialPassword was given — show this once.',

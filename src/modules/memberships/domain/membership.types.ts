@@ -28,6 +28,8 @@ export interface MembershipSummaryRecord {
   email: string | null;
   phone: string | null;
   orgName: string;
+  groupId: string | null;
+  groupName: string | null;
 }
 
 export interface AttendanceRecord {

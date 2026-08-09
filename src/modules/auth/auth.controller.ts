@@ -6,6 +6,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Patch,
   Post,
   Req,
   UnauthorizedException,
@@ -18,16 +19,21 @@ import { CurrentUser } from '../../common/auth/decorators/current-user.decorator
 import { SkipOrgContext } from '../../common/tenancy/decorators/skip-org-context.decorator';
 import type { AuthenticatedUser } from '../../common/auth/jwt-payload.interface';
 import { AuthService } from './auth.service';
+import { PasswordResetService } from './password-reset.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { SelectOrganisationDto } from './dto/select-organisation.dto';
+import { ForgotPasswordDto } from './dto/forgot-password.dto';
+import { ResetPasswordDto } from './dto/reset-password.dto';
+import { UpdateLanguageDto } from './dto/update-language.dto';
 import { AuthResponseDto, MembershipSummaryDto, SessionResponseDto } from './dto/auth-response.dto';
 import {
   AccountAlreadyExistsError,
   AccountNotActiveError,
   EmailOrPhoneRequiredError,
   InvalidCredentialsError,
+  InvalidOrExpiredResetCodeError,
   NoActiveMembershipError,
   StaffMustUseEmailError,
 } from './domain/auth.errors';
@@ -36,7 +42,10 @@ import type { AuthResult } from './auth.service';
 @ApiTags('auth')
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly passwordResetService: PasswordResetService,
+  ) {}
 
   @Public()
   @Post('register')
@@ -89,6 +98,30 @@ export class AuthController {
     }
   }
 
+  @Public()
+  @Post('forgot-password')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  // Same rationale as login's override — this is exactly the kind of endpoint
+  // a script would hammer to either enumerate accounts or spam the (currently
+  // log-based) code delivery.
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  async forgotPassword(@Body() dto: ForgotPasswordDto): Promise<void> {
+    await this.passwordResetService.forgotPassword(dto.identifier);
+  }
+
+  @Public()
+  @Post('reset-password')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  async resetPassword(@Body() dto: ResetPasswordDto): Promise<void> {
+    try {
+      await this.passwordResetService.resetPassword(dto.identifier, dto.code, dto.newPassword);
+    } catch (err) {
+      if (err instanceof InvalidOrExpiredResetCodeError) throw new UnauthorizedException(err.message, { cause: err });
+      throw err;
+    }
+  }
+
   @SkipOrgContext()
   @Get('me')
   @ApiBearerAuth('access-token')
@@ -100,6 +133,21 @@ export class AuthController {
     platformRole: string | null;
   }> {
     return { userId: user.id, memberships: user.memberships, staffOrg: user.staffOrg, platformRole: user.platformRole };
+  }
+
+  // Self-service only, deliberately: there is no equivalent route that takes
+  // a userId — an org/platform admin cannot set another user's language.
+  // Registration/member-creation flows default to 'en' when unspecified
+  // (see UserRepository.create / MembershipsService.register) but this is
+  // the only route that can ever change it after account creation.
+  @SkipOrgContext()
+  @Patch('me/language')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth('access-token')
+  @ApiOkResponse({ type: UpdateLanguageDto })
+  async updateMyLanguage(@CurrentUser() user: AuthenticatedUser, @Body() dto: UpdateLanguageDto): Promise<UpdateLanguageDto> {
+    await this.authService.updateOwnLanguage(user.id, dto.preferredLanguage);
+    return dto;
   }
 
   @SkipOrgContext()

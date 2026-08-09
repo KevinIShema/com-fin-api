@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsIn, IsOptional, IsString } from 'class-validator';
+import { IsIn, IsOptional, IsString, IsUUID } from 'class-validator';
 import { PaginationQueryDto } from '../../../common/pagination/pagination-query.dto';
 
 export class ListMembershipsQueryDto extends PaginationQueryDto {
@@ -12,6 +12,11 @@ export class ListMembershipsQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsIn(['org_admin', 'treasurer', 'secretary', 'member'])
   roleKey?: string;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'Only plain members can belong to a group — this filter never matches organisation staff.' })
+  @IsOptional()
+  @IsUUID()
+  groupId?: string;
 
   @ApiPropertyOptional({ description: 'Free-text search on member name.' })
   @IsOptional()

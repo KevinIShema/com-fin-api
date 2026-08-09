@@ -1,7 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsDateString, IsIn, IsInt, IsOptional, IsString, Min } from 'class-validator';
+import { IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Min } from 'class-validator';
 
 export class CreateContributionScheduleDto {
+  @ApiPropertyOptional({ format: 'uuid', description: 'Omit for an org-wide schedule (applies to every member, matching pre-Group behavior).' })
+  @IsOptional()
+  @IsUUID()
+  groupId?: string;
+
   @ApiProperty({ example: 'Weekly savings' })
   @IsString()
   name!: string;

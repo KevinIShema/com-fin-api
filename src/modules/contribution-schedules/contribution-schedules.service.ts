@@ -5,6 +5,7 @@ import { ContributionScheduleNotFoundError } from './domain/contribution-schedul
 import type { ContributionScheduleRecord } from './domain/contribution-schedule.types';
 
 export interface CreateContributionScheduleServiceInput {
+  groupId?: string;
   name: string;
   frequency: string;
   amountExpected: number;
@@ -15,6 +16,7 @@ export interface CreateContributionScheduleServiceInput {
 export interface ContributionScheduleView {
   id: string;
   orgId: string;
+  groupId: string | null;
   name: string;
   frequency: string;
   amountExpected: number;
@@ -44,6 +46,7 @@ export class ContributionSchedulesService {
 
   async create(orgId: string, input: CreateContributionScheduleServiceInput): Promise<ContributionScheduleView> {
     const record = await this.repository.create(orgId, {
+      groupId: input.groupId,
       name: input.name,
       frequency: input.frequency,
       amountExpected: BigInt(input.amountExpected),
@@ -56,6 +59,7 @@ export class ContributionSchedulesService {
   private toView = (record: ContributionScheduleRecord): ContributionScheduleView => ({
     id: record.id,
     orgId: record.orgId,
+    groupId: record.groupId,
     name: record.name,
     frequency: record.frequency,
     amountExpected: bigintToSafeNumber(record.amountExpected),

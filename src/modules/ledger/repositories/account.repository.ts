@@ -6,6 +6,16 @@ import type { AccountRecord, AccountType } from '../domain/ledger.types';
 export class AccountRepository {
   constructor(private readonly tenantContext: TenantContextService) {}
 
+  async list(orgId: string, page: number, pageSize: number): Promise<{ items: AccountRecord[]; total: number }> {
+    const tx = this.tenantContext.getClient();
+    const where = { orgId };
+    const [rows, total] = await Promise.all([
+      tx.account.findMany({ where, orderBy: { id: 'asc' }, skip: (page - 1) * pageSize, take: pageSize }),
+      tx.account.count({ where }),
+    ]);
+    return { items: rows.map(this.toAccountRecord), total };
+  }
+
   async findById(orgId: string, accountId: string): Promise<AccountRecord | null> {
     const tx = this.tenantContext.getClient();
     const row = await tx.account.findFirst({ where: { id: accountId, orgId } });

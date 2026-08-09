@@ -6,6 +6,18 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["--prefix", "C:\\Users\\Keshy\\com-fin-admin", "run", "dev"],
       "port": 3000
+    },
+    {
+      "name": "com-fin-api",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["--prefix", "C:\\Users\\Keshy\\com-fin-api", "nest", "start"],
+      "port": 4000
+    },
+    {
+      "name": "com-fin-platform",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "C:\\Users\\Keshy\\com-fin-platform", "run", "dev"],
+      "port": 3001
     }
   ]
 }

@@ -4,7 +4,12 @@ import { LoanApplicationRepository } from './repositories/loan-application.repos
 import { LoanApplicationCommentRepository } from './repositories/loan-application-comment.repository';
 import { AccountService } from '../ledger/account.service';
 import { LedgerService } from '../ledger/ledger.service';
-import { LoanApplicationNotFoundError, LoanApplicationNotPendingError, StaffCannotSubmitLoanApplicationError } from './domain/loan-application.errors';
+import {
+  LoanApplicationNotFoundError,
+  LoanApplicationNotPendingError,
+  MemberAlreadyHasOutstandingLoanError,
+  StaffCannotSubmitLoanApplicationError,
+} from './domain/loan-application.errors';
 import type { LoanApplicationRecord } from './domain/loan-application.types';
 import type { AccountRecord, PostedTransaction } from '../ledger/domain/ledger.types';
 
@@ -26,6 +31,8 @@ describe('LoanApplicationsService', () => {
     membershipId: 'membership-1',
     requestedAmount: 50000n,
     purpose: 'School fees',
+    interestRate: null,
+    termMonths: null,
     status: 'pending',
     decisionReason: null,
     reviewedByUserId: null,
@@ -96,6 +103,7 @@ describe('LoanApplicationsService', () => {
       repository.findById.mockResolvedValue(pendingApplication);
       accountService.ensureMemberLoanAccount.mockResolvedValue(loanAccount);
       accountService.ensureOrgLevelAccount.mockResolvedValue(cashAccount);
+      accountService.getBalance.mockResolvedValue(0n);
       const posted: PostedTransaction = {
         id: 'txn-loan-1',
         orgId,
@@ -159,6 +167,16 @@ describe('LoanApplicationsService', () => {
       repository.findById.mockResolvedValue({ ...pendingApplication, status: 'rejected' });
 
       await expect(service.approve(orgId, treasurer, 'loan-1', 'idem-approve-1')).rejects.toThrow(LoanApplicationNotPendingError);
+      expect(ledgerService.postTransaction).not.toHaveBeenCalled();
+    });
+
+    it('refuses to approve a second loan while the member already has an outstanding balance', async () => {
+      repository.findById.mockResolvedValue(pendingApplication);
+      accountService.ensureMemberLoanAccount.mockResolvedValue(loanAccount);
+      accountService.ensureOrgLevelAccount.mockResolvedValue(cashAccount);
+      accountService.getBalance.mockResolvedValue(30000n);
+
+      await expect(service.approve(orgId, treasurer, 'loan-1', 'idem-approve-2')).rejects.toThrow(MemberAlreadyHasOutstandingLoanError);
       expect(ledgerService.postTransaction).not.toHaveBeenCalled();
     });
   });

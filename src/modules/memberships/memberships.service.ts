@@ -21,6 +21,7 @@ import type { MemberProfileRecord, MembershipStatus, MembershipSummaryRecord } f
 export interface ListMembersFilter {
   status?: MembershipStatus;
   roleKey?: string;
+  groupId?: string;
   q?: string;
   page: number;
   pageSize: number;
@@ -68,13 +69,36 @@ export class MembershipsService {
    */
   async list(orgId: string, filter: ListMembersFilter): Promise<{ items: MembershipSummaryRecord[]; total: number }> {
     const tx = this.tenantContext.getClient();
+    // Organisation staff have no group concept — a groupId filter can never
+    // match a staff row, so skip that query entirely rather than fetching
+    // rows that would just be silently ignored by the filter.
     const [staffRows, memberRows] = await Promise.all([
-      this.organisationStaffRepository.listForOrg(tx, orgId, filter),
-      this.membershipRepository.list(tx, orgId, { status: filter.status, roleKey: filter.roleKey, q: filter.q, page: 1, pageSize: Number.MAX_SAFE_INTEGER }),
+      filter.groupId ? Promise.resolve([]) : this.organisationStaffRepository.listForOrg(tx, orgId, filter),
+      this.membershipRepository.list(tx, orgId, {
+        status: filter.status,
+        roleKey: filter.roleKey,
+        groupId: filter.groupId,
+        q: filter.q,
+        page: 1,
+        pageSize: Number.MAX_SAFE_INTEGER,
+      }),
     ]);
     const combined = [...staffRows, ...memberRows.items].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
     const start = (filter.page - 1) * filter.pageSize;
     return { items: combined.slice(start, start + filter.pageSize), total: combined.length };
+  }
+
+  /**
+   * Only ordinary members can belong to a group — organisation staff have no
+   * group concept at all, so this throws MembershipNotFoundError for a staff
+   * id rather than silently no-opping (matching setStatus's own not-found
+   * behavior for an unrecognized id).
+   */
+  async assignGroup(orgId: string, membershipId: string, groupId: string | null): Promise<MembershipSummaryRecord> {
+    const tx = this.tenantContext.getClient();
+    const membership = await this.membershipRepository.findById(tx, orgId, membershipId);
+    if (!membership) throw new MembershipNotFoundError();
+    return this.membershipRepository.updateGroup(tx, membershipId, groupId);
   }
 
   async getProfile(orgId: string, id: string): Promise<MemberProfileRecord> {
@@ -152,7 +176,7 @@ export class MembershipsService {
         email: input.email ?? null,
         phone: input.phone ?? null,
         passwordHash,
-        preferredLanguage: input.preferredLanguage ?? 'rw',
+        preferredLanguage: input.preferredLanguage ?? 'en',
       },
     });
 

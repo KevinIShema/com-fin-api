@@ -13,7 +13,8 @@ export type TransactionType =
   | 'fee'
   | 'correction'
   | 'manual_adjustment'
-  | 'loan_disbursement';
+  | 'loan_disbursement'
+  | 'loan_repayment';
 
 export type EntryDirection = 'debit' | 'credit';
 
@@ -45,6 +46,29 @@ export interface PostedTransaction {
   legs: PostingLeg[];
   /** True when this call returned a pre-existing transaction via idempotency replay. */
   replayed: boolean;
+}
+
+/** One leg of a transaction, as seen from a specific account's own entry list — includes enough of the parent transaction for display without a second round-trip. */
+export interface LedgerEntryRecord {
+  id: string;
+  accountId: string;
+  direction: EntryDirection;
+  amount: bigint;
+  createdAt: Date;
+  transactionId: string;
+  transactionType: TransactionType;
+  transactionDescription: string | null;
+  occurredAt: Date;
+}
+
+export interface TransactionReversalRecord {
+  id: string;
+  orgId: string;
+  originalTransactionId: string;
+  reversalTransactionId: string;
+  reason: string;
+  initiatedByUserId: string;
+  createdAt: Date;
 }
 
 export interface AccountRecord {

@@ -18,3 +18,17 @@ export class CrossOrganisationAccountError extends Error {
     this.name = 'CrossOrganisationAccountError';
   }
 }
+
+export class TransactionNotFoundError extends Error {
+  constructor() {
+    super('Transaction not found.');
+    this.name = 'TransactionNotFoundError';
+  }
+}
+
+export class TransactionAlreadyReversedError extends Error {
+  constructor() {
+    super('This transaction has already been reversed and cannot be reversed again.');
+    this.name = 'TransactionAlreadyReversedError';
+  }
+}

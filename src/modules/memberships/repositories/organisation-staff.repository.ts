@@ -112,6 +112,10 @@ export class OrganisationStaffRepository {
       email: row.user.email,
       phone: row.user.phone,
       orgName: row.org.name,
+      // Groups scope plain members only (Membership.groupId) — organisation
+      // staff (org_admin/treasurer/secretary) have no group concept.
+      groupId: null,
+      groupName: null,
     };
   }
 }

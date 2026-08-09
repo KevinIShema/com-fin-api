@@ -3,7 +3,13 @@ import { mock, MockProxy } from 'jest-mock-extended';
 import { LedgerService } from './ledger.service';
 import { LedgerRepository } from './repositories/ledger.repository';
 import { AccountRepository } from './repositories/account.repository';
-import { CrossOrganisationAccountError, InvalidPostingLegError, LedgerImbalanceError } from './domain/ledger.errors';
+import {
+  CrossOrganisationAccountError,
+  InvalidPostingLegError,
+  LedgerImbalanceError,
+  TransactionAlreadyReversedError,
+  TransactionNotFoundError,
+} from './domain/ledger.errors';
 import type { AccountRecord, PostedTransaction, PostTransactionCommand } from './domain/ledger.types';
 import { EVENT_NAMES } from '../../common/events/event-names.constants';
 
@@ -155,5 +161,76 @@ describe('LedgerService', () => {
     const balance = await service.getAccountBalance(orgId, cashAccount.id);
 
     expect(balance).toBe(5000n);
+  });
+
+  describe('reverseTransaction', () => {
+    const original: PostedTransaction = {
+      id: 'txn-original',
+      orgId,
+      transactionType: 'contribution',
+      description: null,
+      idempotencyKey: 'idem-original',
+      initiatedBy: 'user-1',
+      occurredAt: new Date(),
+      legs: [
+        { accountId: cashAccount.id, direction: 'debit', amount: 5000n },
+        { accountId: savingsAccount.id, direction: 'credit', amount: 5000n },
+      ],
+      replayed: false,
+    };
+
+    it('posts a mirrored compensating transaction and records the reversal link', async () => {
+      ledgerRepository.findById.mockResolvedValue(original);
+      ledgerRepository.findReversalForOriginal.mockResolvedValue(null);
+      const reversal: PostedTransaction = {
+        ...original,
+        id: 'txn-reversal',
+        transactionType: 'correction',
+        idempotencyKey: 'idem-reverse',
+        legs: [
+          { accountId: cashAccount.id, direction: 'credit', amount: 5000n },
+          { accountId: savingsAccount.id, direction: 'debit', amount: 5000n },
+        ],
+      };
+      ledgerRepository.createTransactionWithEntries.mockResolvedValue(reversal);
+
+      const result = await service.reverseTransaction(orgId, 'txn-original', 'Wrong member', 'user-2', 'idem-reverse');
+
+      expect(result).toBe(reversal);
+      expect(ledgerRepository.createTransactionWithEntries).toHaveBeenCalledWith(
+        expect.objectContaining({
+          transactionType: 'correction',
+          legs: [
+            { accountId: cashAccount.id, direction: 'credit', amount: 5000n },
+            { accountId: savingsAccount.id, direction: 'debit', amount: 5000n },
+          ],
+        }),
+      );
+      expect(ledgerRepository.recordReversal).toHaveBeenCalledWith(orgId, 'txn-original', 'txn-reversal', 'Wrong member', 'user-2');
+    });
+
+    it('refuses to reverse an already-reversed transaction', async () => {
+      ledgerRepository.findById.mockImplementation(async (_org, id) => (id === 'txn-original' ? original : null));
+      ledgerRepository.findReversalForOriginal.mockResolvedValue({
+        id: 'reversal-row',
+        orgId,
+        originalTransactionId: 'txn-original',
+        reversalTransactionId: 'txn-already-reversed',
+        reason: 'first reversal',
+        initiatedByUserId: 'user-1',
+        createdAt: new Date(),
+      });
+
+      await expect(service.reverseTransaction(orgId, 'txn-original', 'Try again', 'user-2', 'idem-reverse-2')).rejects.toThrow(
+        TransactionAlreadyReversedError,
+      );
+      expect(ledgerRepository.createTransactionWithEntries).not.toHaveBeenCalled();
+    });
+
+    it('404s reversing a transaction that does not exist in this org', async () => {
+      ledgerRepository.findById.mockResolvedValue(null);
+
+      await expect(service.reverseTransaction(orgId, 'txn-missing', 'reason', 'user-2', 'idem-x')).rejects.toThrow(TransactionNotFoundError);
+    });
   });
 });

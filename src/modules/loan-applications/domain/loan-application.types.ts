@@ -6,6 +6,9 @@ export interface LoanApplicationRecord {
   membershipId: string;
   requestedAmount: bigint;
   purpose: string;
+  /** Annual percentage, e.g. 5.00 for 5%. Null on applications submitted before Stage 2. */
+  interestRate: number | null;
+  termMonths: number | null;
   status: LoanApplicationStatus;
   decisionReason: string | null;
   reviewedByUserId: string | null;

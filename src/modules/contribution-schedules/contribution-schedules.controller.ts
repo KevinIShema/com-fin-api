@@ -29,7 +29,7 @@ export class ContributionSchedulesController {
     assertOrgMatch(orgId, tenant);
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 20;
-    const { items, total } = await this.service.list(orgId, { page, pageSize });
+    const { items, total } = await this.service.list(orgId, { groupId: query.groupId, page, pageSize });
     return { data: items, page, pageSize, total };
   }
 

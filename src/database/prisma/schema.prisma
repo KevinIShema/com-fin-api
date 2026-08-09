@@ -15,13 +15,19 @@ model User {
   phone                    String?                  @unique
   passwordHash             String                   @map("password_hash")
   fullName                 String                   @map("full_name")
-  preferredLanguage        String                   @default("rw") @map("preferred_language")
+  // Each user's own display-language choice — self-service only (see
+  // AuthController's PATCH /auth/me/language). Never set on a user's behalf
+  // by org/platform staff creating their account; those flows also default
+  // to 'en' when unspecified, matching this column default.
+  preferredLanguage        String                   @default("en") @map("preferred_language")
   status                   String                   @default("active")
   createdAt                DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                DateTime                 @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   auditLogEntries          AuditLog[]               @relation("AuditActor")
   loanApplicationComments  LoanApplicationComment[]
   loanApplicationsReviewed LoanApplication[]        @relation("LoanApplicationReviewedBy")
+  loanRepaymentsReviewed   LoanRepayment[]          @relation("LoanRepaymentReviewedBy")
+  loanRepaymentsSubmitted  LoanRepayment[]          @relation("LoanRepaymentSubmittedBy")
   loginHistoryEntries      LoginHistory[]
   memberships              Membership[]
   invitesSent              MembershipInvite[]       @relation("InviteInvitedBy")
@@ -32,6 +38,8 @@ model User {
   platformMembership       PlatformMembership?
   rotationQueueActionsDone RotationQueue[]          @relation("RotationActionedBy")
   initiatedTransactions    Transaction[]            @relation("TransactionInitiatedBy")
+  transactionReversalsInitiated TransactionReversal[]
+  verificationCodes        VerificationCode[]
 
   @@map("user")
 }
@@ -49,18 +57,24 @@ model Organisation {
   accounts                Account[]
   auditLogEntries         AuditLog[]
   contributionSchedules   ContributionSchedule[]
+  groups                  Group[]
   ledgerEntries           LedgerEntry[]
   loanApplicationComments LoanApplicationComment[]
   loanApplications        LoanApplication[]
+  loanRepayments          LoanRepayment[]
   meetings                Meeting[]
   memberships             Membership[]
   membershipInvites       MembershipInvite[]
+  notifications           Notification[]
+  notificationPreferences NotificationPreference[]
+  notificationDevices     NotificationDevice[]
   organisationModules     OrganisationModule[]
   organisationStaff       OrganisationStaff[]
   paymentClaims           PaymentClaim[]
   receipts                Receipt[]
   rotationQueueEntries    RotationQueue[]
   transactions            Transaction[]
+  transactionReversals    TransactionReversal[]
 
   @@index([district])
   @@index([status])
@@ -125,6 +139,26 @@ model PlatformMembership {
   @@map("platform_membership")
 }
 
+/// Backs the forgot-password flow. Platform-layer (no org_id, no RLS) — same
+/// reasoning as LoginHistory: this happens before any organisation is
+/// selected. `codeHash` (never the raw code) is argon2-hashed via the same
+/// PasswordService used for account passwords. Delivery is a structured log
+/// line for now (see PasswordResetService) — no email/SMS provider is wired
+/// up yet; swapping that in later never touches this table's shape.
+model VerificationCode {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  purpose    String
+  codeHash   String    @map("code_hash")
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(6)
+  consumedAt DateTime? @map("consumed_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  user       User      @relation(fields: [userId], references: [id])
+
+  @@index([userId, purpose, consumedAt])
+  @@map("verification_code")
+}
+
 /// Not in the documented schema — added so the platform panel's per-user login
 /// history view has real data to show. Platform-layer (no org_id, no RLS): a
 /// login attempt happens before any organisation is selected, and platform staff
@@ -178,6 +212,7 @@ model Membership {
   orgId                String             @map("org_id") @db.Uuid
   userId               String             @map("user_id") @db.Uuid
   roleId               String             @map("role_id") @db.Uuid
+  groupId              String?            @map("group_id") @db.Uuid
   status               String             @default("active")
   joinedAt             DateTime           @default(now()) @map("joined_at") @db.Timestamptz(6)
   leftAt               DateTime?          @map("left_at") @db.Timestamptz(6)
@@ -188,15 +223,46 @@ model Membership {
   org                  Organisation       @relation(fields: [orgId], references: [id])
   role                 Role               @relation(fields: [roleId], references: [id])
   user                 User               @relation(fields: [userId], references: [id])
+  group                Group?             @relation(fields: [groupId], references: [id])
   loanApplications     LoanApplication[]
+  loanRepayments       LoanRepayment[]
   membershipInvitesFor MembershipInvite[] @relation("InviteResultingMembership")
+  notifications        Notification[]
+  notificationPreferences NotificationPreference[]
+  notificationDevices  NotificationDevice[]
   paymentClaims        PaymentClaim[]
   receiptsIssued       Receipt[]
   rotationQueueEntries RotationQueue[]
 
   @@unique([orgId, userId])
   @@index([orgId, roleId])
+  @@index([orgId, groupId])
   @@map("membership")
+}
+
+/// A ROSCA/ibimina sub-cohort within an organisation — e.g. "Group A" (20
+/// members, monthly) vs "Group B" (35 members, weekly) inside the same
+/// organisation. Deliberately lean: no contributionAmount/frequency here —
+/// ContributionSchedule already owns those, and a group-scoped schedule
+/// (ContributionSchedule.groupId) is the actual mechanism through which a
+/// group's contribution terms take effect, so storing them a second time
+/// here would create two places that can drift. A membership belongs to
+/// zero-or-one group (not many-to-many) for this pass — see the MVP plan for
+/// why that's an accepted simplification, not an oversight.
+model Group {
+  id                    String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                 String                 @map("org_id") @db.Uuid
+  name                  String
+  description           String?
+  status                String                 @default("active")
+  createdAt             DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  org                   Organisation           @relation(fields: [orgId], references: [id])
+  memberships           Membership[]
+  contributionSchedules ContributionSchedule[]
+
+  @@index([orgId, status])
+  @@map("group")
 }
 
 model Account {
@@ -228,16 +294,44 @@ model Transaction {
   occurredAt              DateTime         @default(now()) @map("occurred_at") @db.Timestamptz(6)
   createdAt               DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   ledgerEntries           LedgerEntry[]
-  loanApplicationResultOf LoanApplication? @relation("LoanApplicationResultingTransaction")
-  paymentClaimResultOf    PaymentClaim?    @relation("PaymentClaimResultingTransaction")
+  loanApplicationResultOf LoanApplication?     @relation("LoanApplicationResultingTransaction")
+  loanRepaymentResultOf   LoanRepayment?       @relation("LoanRepaymentResultingTransaction")
+  paymentClaimResultOf    PaymentClaim?        @relation("PaymentClaimResultingTransaction")
   receipts                Receipt[]
-  rotationQueuePayout     RotationQueue?   @relation("RotationPayoutTransaction")
-  initiator               User             @relation("TransactionInitiatedBy", fields: [initiatedBy], references: [id])
-  org                     Organisation     @relation(fields: [orgId], references: [id])
+  rotationQueuePayout     RotationQueue?       @relation("RotationPayoutTransaction")
+  initiator               User                 @relation("TransactionInitiatedBy", fields: [initiatedBy], references: [id])
+  org                     Organisation         @relation(fields: [orgId], references: [id])
+  reversalOf              TransactionReversal? @relation("ReversalTransaction")
+  reversedBy              TransactionReversal? @relation("OriginalTransaction")
 
   @@unique([orgId, idempotencyKey])
   @@index([orgId, occurredAt])
   @@map("transaction")
+}
+
+/// Links an original Transaction to the reversing Transaction that undoes
+/// it — a compensating entry, never an edit/delete of the original (the
+/// ledger stays append-only; see the "never delete financial transactions"
+/// principle already documented on PaymentClaim/CaslAbilityFactory). Purely
+/// additive: does not touch the existing transaction/ledger_entry tables at
+/// all. `originalTransactionId` is unique so a transaction can only ever be
+/// reversed once — LedgerService.reverseTransaction() checks this before
+/// posting the compensating entry.
+model TransactionReversal {
+  id                   String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                String       @map("org_id") @db.Uuid
+  originalTransactionId String      @unique @map("original_transaction_id") @db.Uuid
+  reversalTransactionId String      @unique @map("reversal_transaction_id") @db.Uuid
+  reason               String
+  initiatedByUserId    String       @map("initiated_by_user_id") @db.Uuid
+  createdAt            DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  org                  Organisation @relation(fields: [orgId], references: [id])
+  originalTransaction  Transaction  @relation("OriginalTransaction", fields: [originalTransactionId], references: [id])
+  reversalTransaction  Transaction  @relation("ReversalTransaction", fields: [reversalTransactionId], references: [id])
+  initiatedByUser      User         @relation(fields: [initiatedByUserId], references: [id])
+
+  @@index([orgId])
+  @@map("transaction_reversal")
 }
 
 model LedgerEntry {
@@ -260,6 +354,7 @@ model LedgerEntry {
 model ContributionSchedule {
   id                   String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   orgId                String          @map("org_id") @db.Uuid
+  groupId              String?         @map("group_id") @db.Uuid
   name                 String
   frequency            String
   amountExpected       BigInt          @map("amount_expected")
@@ -269,10 +364,12 @@ model ContributionSchedule {
   createdAt            DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   org                  Organisation    @relation(fields: [orgId], references: [id])
+  group                Group?          @relation(fields: [groupId], references: [id])
   paymentClaims        PaymentClaim[]
   rotationQueueEntries RotationQueue[]
 
   @@index([orgId, status])
+  @@index([orgId, groupId])
   @@map("contribution_schedule")
 }
 
@@ -317,6 +414,11 @@ model Meeting {
   scheduledAt DateTime     @map("scheduled_at") @db.Timestamptz(6)
   location    String?
   agenda      String?
+  /// Post-meeting notes, filled in as the meeting is finalized. Not in the
+  /// original schema — added for the meetings module (Stage 4.5) to match
+  /// the OpenAPI contract's Meeting/UpdateMeetingInput shape, which already
+  /// declared this field ahead of any backend implementation existing.
+  minutes     String?
   status      String       @default("scheduled")
   finalizedAt DateTime?    @map("finalized_at") @db.Timestamptz(6)
   createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -488,6 +590,12 @@ model LoanApplication {
   membershipId           String                   @map("membership_id") @db.Uuid
   requestedAmount        BigInt                   @map("requested_amount")
   purpose                String
+  /// Annual percentage, e.g. 5.00 for 5% — storage only, no amortization/
+  /// compounding logic in this pass (see the MVP plan's explicit "interest
+  /// calculation" deferral). Nullable: existing pre-Stage-2 applications
+  /// have no rate on record.
+  interestRate           Decimal?                 @map("interest_rate") @db.Decimal(5, 2)
+  termMonths             Int?                     @map("term_months")
   status                 String                   @default("pending")
   decisionReason         String?                  @map("decision_reason")
   reviewedByUserId       String?                  @map("reviewed_by_user_id") @db.Uuid
@@ -496,6 +604,7 @@ model LoanApplication {
   createdAt              DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt              DateTime                 @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   comments               LoanApplicationComment[]
+  repayments             LoanRepayment[]
   membership             Membership               @relation(fields: [membershipId], references: [id])
   org                    Organisation             @relation(fields: [orgId], references: [id])
   resultingTransaction   Transaction?             @relation("LoanApplicationResultingTransaction", fields: [resultingTransactionId], references: [id])
@@ -503,6 +612,45 @@ model LoanApplication {
 
   @@index([orgId, status])
   @@map("loan_application")
+}
+
+/// Mirrors PaymentClaim exactly (submit -> staff verifies/rejects -> verify
+/// posts a ledger transaction) — a loan repayment gets the identical
+/// manual-confirmation UX contributions already have via PendingContributions.
+/// Verification debits organisation_cash and credits the same member_loan
+/// Account that LoanApplicationsService.approve() debited, so the loan's
+/// outstanding balance is always just that account's ledger balance — see
+/// the one-active-loan-per-membership guard in LoanApplicationsService.approve()
+/// for why that account can be treated as belonging to a single loan at a time.
+model LoanRepayment {
+  id                     String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                  String           @map("org_id") @db.Uuid
+  loanApplicationId      String           @map("loan_application_id") @db.Uuid
+  membershipId           String           @map("membership_id") @db.Uuid
+  amount                 BigInt
+  method                 String
+  reference               String?
+  notes                  String?
+  idempotencyKey         String?          @map("idempotency_key")
+  status                 String           @default("pending")
+  submittedByUserId      String           @map("submitted_by_user_id") @db.Uuid
+  reviewedByUserId       String?          @map("reviewed_by_user_id") @db.Uuid
+  reviewedAt             DateTime?        @map("reviewed_at") @db.Timestamptz(6)
+  rejectionReason        String?          @map("rejection_reason")
+  resultingTransactionId String?          @unique @map("resulting_transaction_id") @db.Uuid
+  createdAt              DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  loanApplication        LoanApplication  @relation(fields: [loanApplicationId], references: [id])
+  membership             Membership       @relation(fields: [membershipId], references: [id])
+  org                    Organisation     @relation(fields: [orgId], references: [id])
+  resultingTransaction   Transaction?     @relation("LoanRepaymentResultingTransaction", fields: [resultingTransactionId], references: [id])
+  reviewedByUser         User?            @relation("LoanRepaymentReviewedBy", fields: [reviewedByUserId], references: [id])
+  submittedByUser        User             @relation("LoanRepaymentSubmittedBy", fields: [submittedByUserId], references: [id])
+
+  @@unique([orgId, idempotencyKey])
+  @@index([orgId, status])
+  @@index([loanApplicationId])
+  @@map("loan_repayment")
 }
 
 /// Append-only comment thread on a LoanApplication — either the applying member
@@ -521,4 +669,64 @@ model LoanApplicationComment {
 
   @@index([loanApplicationId, createdAt])
   @@map("loan_application_comment")
+}
+
+/// In-app notification feed — matches the Member App's already-built
+/// AppNotification contract exactly (category/title/body/createdAt/readAt).
+/// Membership-scoped (not User-scoped): a member with multiple org
+/// memberships gets separate notification feeds per org, matching how every
+/// other tenant-scoped feature already works.
+model Notification {
+  id           String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId        String       @map("org_id") @db.Uuid
+  membershipId String       @map("membership_id") @db.Uuid
+  category     String
+  title        String
+  body         String
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  readAt       DateTime?    @map("read_at") @db.Timestamptz(6)
+  org          Organisation @relation(fields: [orgId], references: [id])
+  membership   Membership   @relation(fields: [membershipId], references: [id])
+
+  @@index([orgId, membershipId, createdAt])
+  @@map("notification")
+}
+
+/// One row per membership, lazily provisioned (see ensurePreferences,
+/// mirroring AccountService.ensureMemberSavingsAccount's own lazy-create
+/// pattern) — defaults to everything on, matching the Member App's own
+/// default toggle state.
+model NotificationPreference {
+  id                    String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                 String       @map("org_id") @db.Uuid
+  membershipId          String       @map("membership_id") @db.Uuid
+  paymentConfirmations  Boolean      @default(true) @map("payment_confirmations")
+  contributionReminders Boolean      @default(true) @map("contribution_reminders")
+  meetingReminders      Boolean      @default(true) @map("meeting_reminders")
+  announcements         Boolean      @default(true) @map("announcements")
+  createdAt             DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  org                   Organisation @relation(fields: [orgId], references: [id])
+  membership            Membership   @relation(fields: [membershipId], references: [id])
+
+  @@unique([orgId, membershipId])
+  @@map("notification_preference")
+}
+
+/// Expo push tokens for this membership's device(s). `unregisterDevice` in
+/// the Member App's contract takes no token argument — interpreted as
+/// "remove every device this membership has registered", the only
+/// unambiguous reading of that signature.
+model NotificationDevice {
+  id            String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId         String       @map("org_id") @db.Uuid
+  membershipId  String       @map("membership_id") @db.Uuid
+  expoPushToken String       @unique @map("expo_push_token")
+  registeredAt  DateTime     @default(now()) @map("registered_at") @db.Timestamptz(6)
+  lastSeenAt    DateTime     @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  org           Organisation @relation(fields: [orgId], references: [id])
+  membership    Membership   @relation(fields: [membershipId], references: [id])
+
+  @@index([orgId, membershipId])
+  @@map("notification_device")
 }

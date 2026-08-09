@@ -3,11 +3,13 @@ import { TenantContextService } from '../../../common/tenancy/tenant-context.ser
 import type { ContributionScheduleRecord } from '../domain/contribution-schedule.types';
 
 export interface ListContributionSchedulesFilter {
+  groupId?: string;
   page: number;
   pageSize: number;
 }
 
 export interface CreateContributionScheduleInput {
+  groupId?: string;
   name: string;
   frequency: string;
   amountExpected: bigint;
@@ -21,16 +23,32 @@ export class ContributionScheduleRepository {
 
   async list(orgId: string, filter: ListContributionSchedulesFilter): Promise<{ items: ContributionScheduleRecord[]; total: number }> {
     const tx = this.tenantContext.getClient();
+    const where = { orgId, ...(filter.groupId ? { groupId: filter.groupId } : {}) };
     const [rows, total] = await Promise.all([
       tx.contributionSchedule.findMany({
-        where: { orgId },
+        where,
         orderBy: { createdAt: 'desc' },
         skip: (filter.page - 1) * filter.pageSize,
         take: filter.pageSize,
       }),
-      tx.contributionSchedule.count({ where: { orgId } }),
+      tx.contributionSchedule.count({ where }),
     ]);
     return { items: rows.map(this.toRecord), total };
+  }
+
+  /**
+   * The schedule(s) applicable to a member: their group's active schedules if
+   * they belong to one, otherwise the org-wide (groupId null) active ones.
+   * Used by the member dashboard summary to pick a "next contribution" —
+   * not a general-purpose listing method, so it skips pagination.
+   */
+  async listActiveForGroup(orgId: string, groupId: string | null): Promise<ContributionScheduleRecord[]> {
+    const tx = this.tenantContext.getClient();
+    const rows = await tx.contributionSchedule.findMany({
+      where: { orgId, groupId, status: 'active' },
+      orderBy: { startDate: 'asc' },
+    });
+    return rows.map(this.toRecord);
   }
 
   async findById(orgId: string, scheduleId: string): Promise<ContributionScheduleRecord | null> {
@@ -44,6 +62,7 @@ export class ContributionScheduleRepository {
     const row = await tx.contributionSchedule.create({
       data: {
         orgId,
+        groupId: input.groupId ?? null,
         name: input.name,
         frequency: input.frequency,
         amountExpected: input.amountExpected,
@@ -57,6 +76,7 @@ export class ContributionScheduleRepository {
   private toRecord(row: {
     id: string;
     orgId: string;
+    groupId: string | null;
     name: string;
     frequency: string;
     amountExpected: bigint;
@@ -69,6 +89,7 @@ export class ContributionScheduleRepository {
     return {
       id: row.id,
       orgId: row.orgId,
+      groupId: row.groupId,
       name: row.name,
       frequency: row.frequency as ContributionScheduleRecord['frequency'],
       amountExpected: row.amountExpected,

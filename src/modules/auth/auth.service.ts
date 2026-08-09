@@ -158,6 +158,11 @@ export class AuthService {
     return this.issueTokens(user, memberships, staffOrg, platformRole, orgId);
   }
 
+  /** Self-service only — the caller can only ever change their own language, never anyone else's. */
+  async updateOwnLanguage(userId: string, preferredLanguage: 'en' | 'rw'): Promise<void> {
+    await this.userRepository.updatePreferredLanguage(userId, preferredLanguage);
+  }
+
   private issueTokens(
     user: UserRecord,
     memberships: ActiveMembershipRecord[],

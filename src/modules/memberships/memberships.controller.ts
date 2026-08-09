@@ -11,6 +11,7 @@ import { RegisterMemberDto } from './dto/register-member.dto';
 import { InviteMemberDto } from './dto/invite-member.dto';
 import { SuspendMemberDto } from './dto/suspend-member.dto';
 import { TransferMemberDto } from './dto/transfer-member.dto';
+import { AssignGroupDto } from './dto/assign-group.dto';
 import { MemberProfileResponseDto, MembershipListResponseDto, MembershipSummaryResponseDto } from './dto/membership.response.dto';
 import {
   InvalidRoleKeyError,
@@ -43,6 +44,7 @@ export class MembershipsController {
     const { items, total } = await this.membershipsService.list(orgId, {
       status: query.status,
       roleKey: query.roleKey,
+      groupId: query.groupId,
       q: query.q,
       page,
       pageSize,
@@ -148,6 +150,25 @@ export class MembershipsController {
   ): Promise<MembershipSummaryResponseDto> {
     assertOrgMatch(orgId, tenant);
     return this.updateStatusOrThrow(orgId, membershipId, 'left');
+  }
+
+  @Patch(':membershipId/group')
+  @RequiresPermission('update', 'Membership')
+  @Audited('membership.assign_group', 'Membership')
+  @ApiOkResponse({ type: MembershipSummaryResponseDto })
+  async assignGroup(
+    @CurrentOrg() tenant: TenantRequestContext,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('membershipId', ParseUUIDPipe) membershipId: string,
+    @Body() dto: AssignGroupDto,
+  ): Promise<MembershipSummaryResponseDto> {
+    assertOrgMatch(orgId, tenant);
+    try {
+      return await this.membershipsService.assignGroup(orgId, membershipId, dto.groupId ?? null);
+    } catch (err) {
+      if (err instanceof MembershipNotFoundError) throw new NotFoundException(err.message, { cause: err });
+      throw err;
+    }
   }
 
   @Post(':membershipId/transfer')

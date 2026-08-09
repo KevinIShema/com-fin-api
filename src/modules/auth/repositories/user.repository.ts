@@ -43,10 +43,19 @@ export class UserRepository {
         phone: input.phone ?? null,
         passwordHash: input.passwordHash,
         fullName: input.fullName,
-        preferredLanguage: input.preferredLanguage ?? 'rw',
+        preferredLanguage: input.preferredLanguage ?? 'en',
       },
     });
     return this.toUserRecord(row);
+  }
+
+  async updatePasswordHash(userId: string, passwordHash: string): Promise<void> {
+    await this.prisma.user.update({ where: { id: userId }, data: { passwordHash } });
+  }
+
+  /** Self-service only — see AuthController's PATCH /auth/me/language doc comment. */
+  async updatePreferredLanguage(userId: string, preferredLanguage: 'en' | 'rw'): Promise<void> {
+    await this.prisma.user.update({ where: { id: userId }, data: { preferredLanguage } });
   }
 
   private toUserRecord(row: {

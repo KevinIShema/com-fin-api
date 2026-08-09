@@ -4,7 +4,12 @@ import { LedgerService } from '../ledger/ledger.service';
 import { bigintToSafeNumber } from '../../common/money/bigint-number';
 import { LoanApplicationRepository, type ListLoanApplicationsFilter } from './repositories/loan-application.repository';
 import { LoanApplicationCommentRepository } from './repositories/loan-application-comment.repository';
-import { LoanApplicationNotFoundError, LoanApplicationNotPendingError, StaffCannotSubmitLoanApplicationError } from './domain/loan-application.errors';
+import {
+  LoanApplicationNotFoundError,
+  LoanApplicationNotPendingError,
+  MemberAlreadyHasOutstandingLoanError,
+  StaffCannotSubmitLoanApplicationError,
+} from './domain/loan-application.errors';
 import type { LoanApplicationCommentRecord, LoanApplicationRecord } from './domain/loan-application.types';
 
 export interface CallerContext {
@@ -16,6 +21,8 @@ export interface CallerContext {
 export interface CreateLoanApplicationInput {
   requestedAmount: number;
   purpose: string;
+  interestRate?: number;
+  termMonths?: number;
 }
 
 export interface LoanApplicationView {
@@ -24,6 +31,8 @@ export interface LoanApplicationView {
   membershipId: string;
   requestedAmount: number;
   purpose: string;
+  interestRate: number | null;
+  termMonths: number | null;
   status: string;
   decisionReason: string | null;
   reviewedBy: string | null;
@@ -83,6 +92,8 @@ export class LoanApplicationsService {
       membershipId: caller.membershipId,
       requestedAmount: BigInt(input.requestedAmount),
       purpose: input.purpose,
+      interestRate: input.interestRate,
+      termMonths: input.termMonths,
     });
     return this.toView(record);
   }
@@ -115,6 +126,15 @@ export class LoanApplicationsService {
       this.accountService.ensureMemberLoanAccount(orgId, application.membershipId),
       this.accountService.ensureOrgLevelAccount(orgId, 'organisation_cash'),
     ]);
+
+    // One active loan per membership for this pass — see
+    // MemberAlreadyHasOutstandingLoanError's doc comment for why. member_loan
+    // is debit-normal, so any nonzero balance here means a prior loan hasn't
+    // been fully repaid yet.
+    const outstandingBalance = await this.accountService.getBalance(orgId, loanAccount.id);
+    if (outstandingBalance !== 0n) {
+      throw new MemberAlreadyHasOutstandingLoanError();
+    }
 
     const posted = await this.ledgerService.postTransaction({
       orgId,
@@ -173,6 +193,8 @@ export class LoanApplicationsService {
     membershipId: record.membershipId,
     requestedAmount: bigintToSafeNumber(record.requestedAmount),
     purpose: record.purpose,
+    interestRate: record.interestRate,
+    termMonths: record.termMonths,
     status: record.status,
     decisionReason: record.decisionReason,
     reviewedBy: record.reviewedByUserId,

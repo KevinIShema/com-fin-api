@@ -12,6 +12,7 @@ describe('ContributionSchedulesService', () => {
   const record: ContributionScheduleRecord = {
     id: 'schedule-1',
     orgId,
+    groupId: null,
     name: 'Weekly savings',
     frequency: 'weekly',
     amountExpected: 5000n,

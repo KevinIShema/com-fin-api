@@ -36,6 +36,11 @@ import { ContributionSchedulesModule } from './modules/contribution-schedules/co
 import { PendingContributionsModule } from './modules/pending-contributions/pending-contributions.module';
 import { StatementsModule } from './modules/statements/statements.module';
 import { LoanApplicationsModule } from './modules/loan-applications/loan-applications.module';
+import { LoanRepaymentsModule } from './modules/loan-repayments/loan-repayments.module';
+import { GroupsModule } from './modules/groups/groups.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
+import { MeetingsModule } from './modules/meetings/meetings.module';
+import { MemberDashboardModule } from './modules/member-dashboard/member-dashboard.module';
 
 @Module({
   imports: [
@@ -71,6 +76,11 @@ import { LoanApplicationsModule } from './modules/loan-applications/loan-applica
     PendingContributionsModule,
     StatementsModule,
     LoanApplicationsModule,
+    LoanRepaymentsModule,
+    GroupsModule,
+    NotificationsModule,
+    MeetingsModule,
+    MemberDashboardModule,
   ],
   providers: [
     // Guards run in this order, before any interceptor: throttle -> authenticate

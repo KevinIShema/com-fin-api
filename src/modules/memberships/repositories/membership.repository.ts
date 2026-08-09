@@ -5,10 +5,18 @@ import type { MembershipStatus, MembershipSummaryRecord } from '../domain/member
 export interface ListMembershipsFilter {
   status?: MembershipStatus;
   roleKey?: string;
+  groupId?: string;
   q?: string;
   page: number;
   pageSize: number;
 }
+
+const MEMBERSHIP_SUMMARY_INCLUDE = {
+  user: true,
+  role: { select: { key: true } },
+  org: { select: { name: true } },
+  group: { select: { name: true } },
+} as const;
 
 /**
  * Every method here takes an explicit `tx` (either the request's RLS-scoped
@@ -28,13 +36,14 @@ export class MembershipRepository {
       orgId,
       ...(filter.status ? { status: filter.status } : {}),
       ...(filter.roleKey ? { role: { key: filter.roleKey } } : {}),
+      ...(filter.groupId ? { groupId: filter.groupId } : {}),
       ...(filter.q ? { user: { fullName: { contains: filter.q, mode: 'insensitive' as const } } } : {}),
     };
 
     const [rows, total] = await Promise.all([
       tx.membership.findMany({
         where,
-        include: { user: true, role: { select: { key: true } }, org: { select: { name: true } } },
+        include: MEMBERSHIP_SUMMARY_INCLUDE,
         orderBy: { createdAt: 'desc' },
         skip: (filter.page - 1) * filter.pageSize,
         take: filter.pageSize,
@@ -48,7 +57,7 @@ export class MembershipRepository {
   async findById(tx: Prisma.TransactionClient, orgId: string, membershipId: string): Promise<MembershipSummaryRecord | null> {
     const row = await tx.membership.findFirst({
       where: { id: membershipId, orgId },
-      include: { user: true, role: { select: { key: true } }, org: { select: { name: true } } },
+      include: MEMBERSHIP_SUMMARY_INCLUDE,
     });
     return row ? this.toSummary(row) : null;
   }
@@ -56,7 +65,7 @@ export class MembershipRepository {
   async findByOrgAndUser(tx: Prisma.TransactionClient, orgId: string, userId: string): Promise<MembershipSummaryRecord | null> {
     const row = await tx.membership.findFirst({
       where: { orgId, userId },
-      include: { user: true, role: { select: { key: true } }, org: { select: { name: true } } },
+      include: MEMBERSHIP_SUMMARY_INCLUDE,
     });
     return row ? this.toSummary(row) : null;
   }
@@ -64,7 +73,7 @@ export class MembershipRepository {
   async create(tx: Prisma.TransactionClient, orgId: string, userId: string, roleId: string): Promise<MembershipSummaryRecord> {
     const row = await tx.membership.create({
       data: { orgId, userId, roleId },
-      include: { user: true, role: { select: { key: true } }, org: { select: { name: true } } },
+      include: MEMBERSHIP_SUMMARY_INCLUDE,
     });
     return this.toSummary(row);
   }
@@ -80,7 +89,7 @@ export class MembershipRepository {
       where: { orgId_userId: { orgId, userId } },
       update: { roleId, status: 'active', leftAt: null, joinedAt: new Date() },
       create: { orgId, userId, roleId },
-      include: { user: true, role: { select: { key: true } }, org: { select: { name: true } } },
+      include: MEMBERSHIP_SUMMARY_INCLUDE,
     });
     return this.toSummary(row);
   }
@@ -93,7 +102,7 @@ export class MembershipRepository {
     const row = await tx.membership.update({
       where: { id: membershipId },
       data: { status, leftAt: status === 'left' ? new Date() : null },
-      include: { user: true, role: { select: { key: true } }, org: { select: { name: true } } },
+      include: MEMBERSHIP_SUMMARY_INCLUDE,
     });
     return this.toSummary(row);
   }
@@ -102,7 +111,17 @@ export class MembershipRepository {
     const row = await tx.membership.update({
       where: { id: membershipId },
       data: { roleId },
-      include: { user: true, role: { select: { key: true } }, org: { select: { name: true } } },
+      include: MEMBERSHIP_SUMMARY_INCLUDE,
+    });
+    return this.toSummary(row);
+  }
+
+  /** `groupId: null` un-assigns — a membership going back to ungrouped/org-wide. */
+  async updateGroup(tx: Prisma.TransactionClient, membershipId: string, groupId: string | null): Promise<MembershipSummaryRecord> {
+    const row = await tx.membership.update({
+      where: { id: membershipId },
+      data: { groupId },
+      include: MEMBERSHIP_SUMMARY_INCLUDE,
     });
     return this.toSummary(row);
   }
@@ -112,6 +131,7 @@ export class MembershipRepository {
     orgId: string;
     userId: string;
     roleId: string;
+    groupId: string | null;
     status: string;
     joinedAt: Date;
     leftAt: Date | null;
@@ -120,6 +140,7 @@ export class MembershipRepository {
     user: { fullName: string; email: string | null; phone: string | null };
     role: { key: string };
     org: { name: string };
+    group: { name: string } | null;
   }): MembershipSummaryRecord {
     return {
       id: row.id,
@@ -136,6 +157,8 @@ export class MembershipRepository {
       email: row.user.email,
       phone: row.user.phone,
       orgName: row.org.name,
+      groupId: row.groupId,
+      groupName: row.group?.name ?? null,
     };
   }
 }

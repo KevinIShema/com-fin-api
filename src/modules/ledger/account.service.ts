@@ -58,4 +58,8 @@ export class AccountService {
   async getBalance(orgId: string, accountId: string): Promise<bigint> {
     return this.ledgerService.getAccountBalance(orgId, accountId);
   }
+
+  async listAccounts(orgId: string, page: number, pageSize: number): Promise<{ items: AccountRecord[]; total: number }> {
+    return this.accountRepository.list(orgId, page, pageSize);
+  }
 }

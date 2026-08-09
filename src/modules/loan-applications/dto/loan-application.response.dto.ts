@@ -16,6 +16,12 @@ export class LoanApplicationSummaryResponseDto {
   @ApiProperty()
   purpose!: string;
 
+  @ApiPropertyOptional({ nullable: true, description: 'Annual percentage, e.g. 5 for 5%.' })
+  interestRate!: number | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  termMonths!: number | null;
+
   @ApiProperty({ enum: ['pending', 'approved', 'rejected'] })
   status!: string;
 

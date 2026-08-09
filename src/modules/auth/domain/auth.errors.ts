@@ -39,3 +39,14 @@ export class StaffMustUseEmailError extends Error {
     this.name = 'StaffMustUseEmailError';
   }
 }
+
+export class InvalidOrExpiredResetCodeError extends Error {
+  constructor() {
+    // Deliberately generic — never reveals whether the identifier didn't
+    // match an account, the code was wrong, or the code expired (each of
+    // those distinguished responses is an account-enumeration/brute-force
+    // side channel).
+    super('Invalid or expired verification code.');
+    this.name = 'InvalidOrExpiredResetCodeError';
+  }
+}

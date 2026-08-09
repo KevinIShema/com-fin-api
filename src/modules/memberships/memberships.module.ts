@@ -10,5 +10,6 @@ import { OrganisationStaffRepository } from './repositories/organisation-staff.r
   imports: [AuthModule, LedgerModule],
   controllers: [MembershipsController],
   providers: [MembershipsService, MembershipRepository, OrganisationStaffRepository],
+  exports: [MembershipRepository, OrganisationStaffRepository],
 })
 export class MembershipsModule {}

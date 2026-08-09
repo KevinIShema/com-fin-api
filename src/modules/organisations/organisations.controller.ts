@@ -9,6 +9,9 @@ import { Audited } from '../../common/audit/decorators/audited.decorator';
 import { AuditLogRepository } from '../../common/audit/audit-log.repository';
 import { assertOrgMatch } from '../../common/tenancy/assert-org-match';
 import type { AuthenticatedUser, TenantRequestContext } from '../../common/auth/jwt-payload.interface';
+import { PlatformBypassPrismaService } from '../../common/prisma/platform-bypass-prisma.service';
+import { OrganisationStaffRepository } from '../memberships/repositories/organisation-staff.repository';
+import { MembershipSummaryResponseDto } from '../memberships/dto/membership.response.dto';
 import { OrganisationsService } from './organisations.service';
 import { OrganisationLifecycleService } from './organisation-lifecycle.service';
 import { OrganisationModuleRepository } from './repositories/organisation-module.repository';
@@ -18,6 +21,7 @@ import { UpdateOrganisationDto } from './dto/update-organisation.dto';
 import { RejectOrganisationDto } from './dto/reject-organisation.dto';
 import { SuspendOrganisationDto } from './dto/suspend-organisation.dto';
 import { ToggleModuleDto } from './dto/toggle-module.dto';
+import { UpdateStaffStatusDto } from './dto/update-staff-status.dto';
 import {
   OrganisationListResponseDto,
   OrganisationResponseDto,
@@ -25,6 +29,7 @@ import {
 } from './dto/organisation.response.dto';
 import { OrganisationModuleResponseDto } from './dto/organisation-module.response.dto';
 import { FoundingAdminAlreadyExistsError, InvalidOrganisationTransitionError, OrganisationAccessDeniedError, OrganisationNotFoundError } from './domain/organisation.errors';
+import { MembershipNotFoundError } from '../memberships/domain/membership.errors';
 
 @ApiTags('organisations')
 @ApiBearerAuth('access-token')
@@ -35,6 +40,8 @@ export class OrganisationsController {
     private readonly lifecycleService: OrganisationLifecycleService,
     private readonly moduleRepository: OrganisationModuleRepository,
     private readonly auditLogRepository: AuditLogRepository,
+    private readonly platformBypass: PlatformBypassPrismaService,
+    private readonly organisationStaffRepository: OrganisationStaffRepository,
   ) {}
 
   @Get()
@@ -203,6 +210,44 @@ export class OrganisationsController {
       metadata: { moduleKey },
     });
     return result;
+  }
+
+  // Platform-side staff visibility/intervention — deliberately separate from
+  // MembershipsController's org-scoped staff endpoints (which require the
+  // caller to already hold a seat in that org). A platform operator has
+  // neither a Membership nor an OrganisationStaff row anywhere, so they can
+  // only ever reach staff data by crossing the tenant boundary on the
+  // platform_bypass connection — same pattern as MembershipsService.transfer().
+  @Get(':orgId/staff')
+  @RequiresPlatformRole()
+  @SkipOrgContext()
+  @ApiOkResponse({ type: [MembershipSummaryResponseDto] })
+  async listStaff(@Param('orgId', ParseUUIDPipe) orgId: string): Promise<MembershipSummaryResponseDto[]> {
+    return this.organisationStaffRepository.listForOrg(this.platformBypass, orgId, {});
+  }
+
+  @Patch(':orgId/staff/:staffId/status')
+  @RequiresPlatformRole()
+  @SkipOrgContext()
+  @ApiOkResponse({ type: MembershipSummaryResponseDto })
+  async updateStaffStatus(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('staffId', ParseUUIDPipe) staffId: string,
+    @Body() dto: UpdateStaffStatusDto,
+  ): Promise<MembershipSummaryResponseDto> {
+    const existing = await this.organisationStaffRepository.findById(this.platformBypass, orgId, staffId);
+    if (!existing) throw new NotFoundException(new MembershipNotFoundError().message);
+
+    const updated = await this.organisationStaffRepository.updateStatus(this.platformBypass, staffId, dto.status);
+    await this.auditLogRepository.writeAsPlatformIntoOrgChain(orgId, {
+      actorUserId: user.id,
+      action: dto.status === 'suspended' ? 'organisation_staff.suspended_by_platform' : 'organisation_staff.reactivated_by_platform',
+      subjectType: 'OrganisationStaff',
+      subjectId: staffId,
+      metadata: { reason: dto.reason },
+    });
+    return updated;
   }
 
   private async runTransition(fn: () => Promise<OrganisationResponseDto>): Promise<OrganisationResponseDto> {
