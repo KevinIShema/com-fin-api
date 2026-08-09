@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { bigintToSafeNumber } from '../../common/money/bigint-number';
-import { ContributionScheduleRepository, type ListContributionSchedulesFilter, type UpdateContributionScheduleInput } from './repositories/contribution-schedule.repository';
+import { ContributionScheduleRepository, type ListContributionSchedulesFilter } from './repositories/contribution-schedule.repository';
 import { ContributionScheduleNotFoundError } from './domain/contribution-schedule.errors';
 import type { ContributionScheduleRecord } from './domain/contribution-schedule.types';
 

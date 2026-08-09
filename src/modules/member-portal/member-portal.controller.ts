@@ -1,4 +1,4 @@
-import { Controller, ForbiddenException, Get, Param, ParseUUIDPipe, Post, Body, Query } from '@nestjs/common';
+import { Controller, Get, Param, ParseUUIDPipe, Post, Body, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { CurrentOrg } from '../../common/tenancy/decorators/current-org.decorator';
 import { RequiresPermission } from '../../common/rbac/decorators/requires-permission.decorator';

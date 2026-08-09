@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { EVENT_NAMES } from '../../common/events/event-names.constants';
 import { bigintToSafeNumber } from '../../common/money/bigint-number';
@@ -26,8 +26,6 @@ export interface MeetingScheduledEvent {
 
 @Injectable()
 export class NotificationEventsListener {
-  private readonly logger = new Logger(NotificationEventsListener.name);
-
   constructor(
     private readonly notificationsService: NotificationsService,
     private readonly tenantContext: TenantContextService,

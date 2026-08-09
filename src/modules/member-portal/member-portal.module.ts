@@ -15,7 +15,6 @@ import { MemberAuthController } from './member-auth.controller';
 import { MemberMembershipsService } from './member-memberships.service';
 import { MemberSavingsService } from './member-savings.service';
 import { MemberDashboardService } from './member-dashboard.service';
-import { MemberMeetingsService } from './member-meetings.service';
 import { MemberAttendanceService } from './member-attendance.service';
 
 @Module({

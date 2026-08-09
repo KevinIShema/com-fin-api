@@ -19,8 +19,8 @@ export class MemberMembershipOrganisationDto {
   @ApiProperty()
   defaultLanguage!: string;
 
-  @ApiProperty({ nullable: true })
-  logoUrl!: null;
+  @ApiProperty({ type: String, nullable: true })
+  logoUrl!: string | null;
 }
 
 export class MemberMembershipModuleDto {

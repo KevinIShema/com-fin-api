@@ -6,6 +6,6 @@ import { ContributionScheduleRepository } from './repositories/contribution-sche
 @Module({
   controllers: [ContributionSchedulesController],
   providers: [ContributionSchedulesService, ContributionScheduleRepository],
-  exports: [ContributionScheduleRepository],
+  exports: [ContributionSchedulesService, ContributionScheduleRepository],
 })
 export class ContributionSchedulesModule {}

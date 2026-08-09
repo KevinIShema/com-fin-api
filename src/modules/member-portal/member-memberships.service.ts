@@ -15,7 +15,7 @@ export interface MemberMembershipView {
     district: string;
     currency: string;
     defaultLanguage: string;
-    logoUrl: null;
+    logoUrl: string | null;
   };
   modules: { moduleKey: string; enabled: boolean }[];
 }
