@@ -192,6 +192,8 @@ async function seedTestAccounts(): Promise<void> {
   });
   console.log(`  Enabled modules: ${SEED_ORG_MODULE_KEYS.join(', ')}`);
 
+  await seedRotationDemoData(orgId, orgAdminUserId);
+
   // A second, unapproved organisation purely so platform staff have something
   // to exercise the approve/reject lifecycle against (organisations start
   // 'pending' and stay invisible to the admin portal until platform_admin
@@ -221,6 +223,97 @@ async function seedTestAccounts(): Promise<void> {
     });
     console.log(`  Platform portal — ${role.key}: ${email} / ${SEED_PASSWORD}`);
   }
+}
+
+/** Demo schedule, queue entry, and rotation-pool balance for exercising /rotation in dev. */
+async function seedRotationDemoData(orgId: string, initiatedByUserId: string | undefined): Promise<void> {
+  if (!initiatedByUserId) return;
+
+  const memberUser = await prisma.user.findUnique({ where: { email: `member@${SEED_EMAIL_DOMAIN}` } });
+  if (!memberUser) return;
+
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('app.current_org_id', ${orgId}, true)`;
+
+    const membership = await tx.membership.findUnique({
+      where: { orgId_userId: { orgId, userId: memberUser.id } },
+    });
+    if (!membership) return;
+
+    const schedule =
+      (await tx.contributionSchedule.findFirst({ where: { orgId, name: 'Seed Weekly ROSCA' } })) ??
+      (await tx.contributionSchedule.create({
+        data: {
+          orgId,
+          name: 'Seed Weekly ROSCA',
+          frequency: 'weekly',
+          amountExpected: 50_000n,
+          startDate: new Date('2026-01-01'),
+        },
+      }));
+
+    const existingEntry = await tx.rotationQueue.findFirst({
+      where: { orgId, membershipId: membership.id, contributionScheduleId: schedule.id },
+    });
+    if (!existingEntry) {
+      await tx.rotationQueue.create({
+        data: {
+          orgId,
+          contributionScheduleId: schedule.id,
+          membershipId: membership.id,
+          position: 1,
+          scheduledPeriod: new Date('2026-08-01'),
+          status: 'pending',
+        },
+      });
+    }
+
+    const poolAccount =
+      (await tx.account.findFirst({ where: { orgId, accountType: 'rotation_pool', ownerMembershipId: null } })) ??
+      (await tx.account.create({
+        data: {
+          orgId,
+          accountType: 'rotation_pool',
+          normalBalanceSide: 'credit',
+          currency: 'RWF',
+        },
+      }));
+
+    const cashAccount =
+      (await tx.account.findFirst({ where: { orgId, accountType: 'organisation_cash', ownerMembershipId: null } })) ??
+      (await tx.account.create({
+        data: {
+          orgId,
+          accountType: 'organisation_cash',
+          normalBalanceSide: 'debit',
+          currency: 'RWF',
+        },
+      }));
+
+    const existingSeedTxn = await tx.transaction.findFirst({
+      where: { orgId, idempotencyKey: 'seed-rotation-pool-funding' },
+    });
+    if (!existingSeedTxn) {
+      const txn = await tx.transaction.create({
+        data: {
+          orgId,
+          transactionType: 'manual_adjustment',
+          description: 'Seed funding for rotation pool demo',
+          idempotencyKey: 'seed-rotation-pool-funding',
+          initiatedBy: initiatedByUserId,
+        },
+      });
+      const amount = 500_000n;
+      await tx.ledgerEntry.createMany({
+        data: [
+          { orgId, transactionId: txn.id, accountId: cashAccount.id, direction: 'debit', amount },
+          { orgId, transactionId: txn.id, accountId: poolAccount.id, direction: 'credit', amount },
+        ],
+      });
+    }
+  });
+
+  console.log('  Rotation demo: schedule, queue entry, and pool funding seeded.');
 }
 
 async function main(): Promise<void> {

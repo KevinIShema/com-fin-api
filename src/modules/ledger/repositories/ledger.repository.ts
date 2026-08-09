@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { TenantContextService } from '../../../common/tenancy/tenant-context.service';
-import type { PostedTransaction, PostTransactionCommand } from '../domain/ledger.types';
+import type { LedgerEntryRecord, PostedTransaction, PostTransactionCommand, TransactionRecord } from '../domain/ledger.types';
 
 /**
  * The ONLY code path in the entire application permitted to write `transaction` or
@@ -54,6 +54,70 @@ export class LedgerRepository {
       tx.ledgerEntry.aggregate({ where: { accountId, direction: 'credit' }, _sum: { amount: true } }),
     ]);
     return { debit: debit._sum.amount ?? 0n, credit: credit._sum.amount ?? 0n };
+  }
+
+  async listTransactions(
+    orgId: string,
+    filter: { page: number; pageSize: number },
+  ): Promise<{ items: TransactionRecord[]; total: number }> {
+    const tx = this.tenantContext.getClient();
+    const [rows, total] = await Promise.all([
+      tx.transaction.findMany({
+        where: { orgId },
+        orderBy: { occurredAt: 'desc' },
+        skip: (filter.page - 1) * filter.pageSize,
+        take: filter.pageSize,
+      }),
+      tx.transaction.count({ where: { orgId } }),
+    ]);
+    return { items: rows.map(this.toTransactionRecord), total };
+  }
+
+  async findTransactionById(orgId: string, transactionId: string): Promise<TransactionRecord | null> {
+    const tx = this.tenantContext.getClient();
+    const row = await tx.transaction.findFirst({ where: { id: transactionId, orgId } });
+    return row ? this.toTransactionRecord(row) : null;
+  }
+
+  async listLedgerEntriesForTransaction(orgId: string, transactionId: string): Promise<LedgerEntryRecord[]> {
+    const tx = this.tenantContext.getClient();
+    const txn = await tx.transaction.findFirst({ where: { id: transactionId, orgId } });
+    if (!txn) return [];
+    const rows = await tx.ledgerEntry.findMany({
+      where: { orgId, transactionId },
+      orderBy: { createdAt: 'asc' },
+    });
+    return rows.map((row) => ({
+      id: row.id,
+      orgId: row.orgId,
+      transactionId: row.transactionId,
+      accountId: row.accountId,
+      direction: row.direction as 'debit' | 'credit',
+      amount: row.amount,
+      createdAt: row.createdAt,
+    }));
+  }
+
+  private toTransactionRecord(row: {
+    id: string;
+    orgId: string;
+    transactionType: string;
+    description: string | null;
+    idempotencyKey: string;
+    initiatedBy: string;
+    occurredAt: Date;
+    createdAt: Date;
+  }): TransactionRecord {
+    return {
+      id: row.id,
+      orgId: row.orgId,
+      transactionType: row.transactionType,
+      description: row.description,
+      idempotencyKey: row.idempotencyKey,
+      initiatedBy: row.initiatedBy,
+      occurredAt: row.occurredAt,
+      createdAt: row.createdAt,
+    };
   }
 
   private toPostedTransaction(

@@ -14,6 +14,7 @@ import { PendingContributionsModule } from './modules/pending-contributions/pend
 import { StatementsModule } from './modules/statements/statements.module';
 import { LoanApplicationsModule } from './modules/loan-applications/loan-applications.module';
 import { MeetingsModule } from './modules/meetings/meetings.module';
+import { RotationModule } from './modules/rotation/rotation.module';
 
 /**
  * Metadata-only checks (no Nest app bootstrap, no DB) — this just proves the
@@ -39,6 +40,7 @@ describe('V1Module', () => {
       StatementsModule,
       LoanApplicationsModule,
       MeetingsModule,
+      RotationModule,
     ];
 
     expect(new Set(v1Imports).size).toBe(v1Imports.length);

@@ -12,6 +12,7 @@ import { PendingContributionsModule } from './modules/pending-contributions/pend
 import { StatementsModule } from './modules/statements/statements.module';
 import { LoanApplicationsModule } from './modules/loan-applications/loan-applications.module';
 import { MeetingsModule } from './modules/meetings/meetings.module';
+import { RotationModule } from './modules/rotation/rotation.module';
 
 /**
  * Every feature module that makes up the v1 API surface, in one place. Every
@@ -40,6 +41,7 @@ import { MeetingsModule } from './modules/meetings/meetings.module';
     StatementsModule,
     LoanApplicationsModule,
     MeetingsModule,
+    RotationModule,
   ],
 })
 export class V1Module {}

@@ -47,6 +47,27 @@ export interface PostedTransaction {
   replayed: boolean;
 }
 
+export interface TransactionRecord {
+  id: string;
+  orgId: string;
+  transactionType: string;
+  description: string | null;
+  idempotencyKey: string;
+  initiatedBy: string;
+  occurredAt: Date;
+  createdAt: Date;
+}
+
+export interface LedgerEntryRecord {
+  id: string;
+  orgId: string;
+  transactionId: string;
+  accountId: string;
+  direction: EntryDirection;
+  amount: bigint;
+  createdAt: Date;
+}
+
 export interface AccountRecord {
   id: string;
   orgId: string;
