@@ -47,6 +47,31 @@ export class NotificationRepository {
     });
   }
 
+  async markAsRead(orgId: string, membershipId: string, notificationId: string): Promise<NotificationRecord | null> {
+    return this.tenantContext.withOrgScope(orgId, async (tx) => {
+      const existing = await tx.notification.findFirst({
+        where: { id: notificationId, orgId, membershipId },
+      });
+      if (!existing) return null;
+      if (existing.readAt) return this.toNotificationRecord(existing);
+      const row = await tx.notification.update({
+        where: { id: notificationId },
+        data: { readAt: new Date() },
+      });
+      return this.toNotificationRecord(row);
+    });
+  }
+
+  async markAllAsRead(orgId: string, membershipId: string): Promise<number> {
+    return this.tenantContext.withOrgScope(orgId, async (tx) => {
+      const result = await tx.notification.updateMany({
+        where: { orgId, membershipId, readAt: null },
+        data: { readAt: new Date() },
+      });
+      return result.count;
+    });
+  }
+
   async create(
     orgId: string,
     input: { membershipId: string; category: NotificationCategory; title: string; body: string },

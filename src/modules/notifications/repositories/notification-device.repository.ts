@@ -9,8 +9,8 @@ export class NotificationDeviceRepository {
   async register(orgId: string, membershipId: string, expoPushToken: string): Promise<void> {
     const tx = this.tenantContext.getClient();
     await tx.notificationDevice.upsert({
-      where: { expoPushToken },
-      update: { orgId, membershipId, lastSeenAt: new Date() },
+      where: { orgId_membershipId_expoPushToken: { orgId, membershipId, expoPushToken } },
+      update: { updatedAt: new Date() },
       create: { orgId, membershipId, expoPushToken },
     });
   }

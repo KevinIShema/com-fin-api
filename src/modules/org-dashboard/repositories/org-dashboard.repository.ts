@@ -13,6 +13,10 @@ export interface OrgDashboardSummaryRecord {
   nextMeetingAt: string | null;
   attendanceRatePercent: number;
   pendingApprovalsCount: number;
+  pendingLoanApplicationsCount: number;
+  pendingLoanRepaymentsCount: number;
+  openObligationsCount: number;
+  overdueObligationsCount: number;
 }
 
 @Injectable()
@@ -36,6 +40,10 @@ export class OrgDashboardRepository {
       upcomingMeetingsCount,
       nextMeeting,
       recentCompleted,
+      pendingLoanApplicationsCount,
+      pendingLoanRepaymentsCount,
+      openObligationsCount,
+      overdueObligationsCount,
     ] = await Promise.all([
       tx.membership.count({ where: { orgId } }),
       tx.membership.count({ where: { orgId, status: 'active' } }),
@@ -65,6 +73,10 @@ export class OrgDashboardRepository {
         take: 3,
         select: { id: true },
       }),
+      tx.loanApplication.count({ where: { orgId, status: 'pending' } }),
+      tx.loanRepayment.count({ where: { orgId, status: 'pending' } }),
+      tx.memberObligation.count({ where: { orgId, status: { in: ['pending', 'overdue'] } } }),
+      tx.memberObligation.count({ where: { orgId, status: 'overdue' } }),
     ]);
 
     let attendanceRatePercent = 0;
@@ -90,6 +102,10 @@ export class OrgDashboardRepository {
       nextMeetingAt: nextMeeting?.scheduledAt.toISOString() ?? null,
       attendanceRatePercent,
       pendingApprovalsCount,
+      pendingLoanApplicationsCount,
+      pendingLoanRepaymentsCount,
+      openObligationsCount,
+      overdueObligationsCount,
     };
   }
 }

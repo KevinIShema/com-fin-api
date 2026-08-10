@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { AccountService } from '../ledger/account.service';
 import { LedgerService } from '../ledger/ledger.service';
 import { bigintToSafeNumber } from '../../common/money/bigint-number';
+import { ObligationsService } from '../obligations/obligations.service';
+import { PolicyService } from '../policy/policy.service';
 import { LoanApplicationRepository, type ListLoanApplicationsFilter } from './repositories/loan-application.repository';
 import { LoanApplicationCommentRepository } from './repositories/loan-application-comment.repository';
 import {
@@ -59,6 +61,8 @@ export class LoanApplicationsService {
     private readonly commentRepository: LoanApplicationCommentRepository,
     private readonly accountService: AccountService,
     private readonly ledgerService: LedgerService,
+    private readonly obligationsService: ObligationsService,
+    private readonly policyService: PolicyService,
   ) {}
 
   async list(
@@ -149,6 +153,20 @@ export class LoanApplicationsService {
     });
 
     const updated = await this.repository.markApproved(id, caller.userId, posted.id, decisionReason);
+
+    const loansPolicy = await this.policyService.getLoansPolicy(orgId);
+    const principal = bigintToSafeNumber(application.requestedAmount);
+    const interestRate = application.interestRate ?? loansPolicy.defaultInterestRate;
+    const termMonths = application.termMonths ?? loansPolicy.defaultTermMonths;
+    await this.obligationsService.createLoanInstallments(
+      orgId,
+      application.membershipId,
+      application.id,
+      principal,
+      interestRate,
+      termMonths,
+    );
+
     return this.toView(updated);
   }
 

@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { TenantContextService } from '../../../common/tenancy/tenant-context.service';
 import { PlatformBypassPrismaService } from '../../../common/prisma/platform-bypass-prisma.service';
 import type { OrganisationModuleRecord } from '../domain/organisation.types';
@@ -27,6 +28,17 @@ export class OrganisationModuleRepository {
       where: { orgId_moduleKey: { orgId, moduleKey } },
       update: { enabled, enabledAt: enabled ? new Date() : null, enabledBy: enabled ? enabledBy : null },
       create: { orgId, moduleKey, enabled, enabledAt: enabled ? new Date() : null, enabledBy: enabled ? enabledBy : null },
+    });
+    return this.toRecord(row);
+  }
+
+  async updateConfig(orgId: string, moduleKey: string, config: Record<string, unknown>): Promise<OrganisationModuleRecord> {
+    const tx = this.tenantContext.getClient();
+    const jsonConfig = config as Prisma.InputJsonValue;
+    const row = await tx.organisationModule.upsert({
+      where: { orgId_moduleKey: { orgId, moduleKey } },
+      update: { config: jsonConfig },
+      create: { orgId, moduleKey, enabled: false, config: jsonConfig },
     });
     return this.toRecord(row);
   }

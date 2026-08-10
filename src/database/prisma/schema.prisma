@@ -32,6 +32,10 @@ model User {
   platformMembership       PlatformMembership?
   rotationQueueActionsDone RotationQueue[]          @relation("RotationActionedBy")
   initiatedTransactions    Transaction[]            @relation("TransactionInitiatedBy")
+  verificationCodes        VerificationCode[]
+  loanRepaymentsSubmitted  LoanRepayment[]          @relation("LoanRepaymentSubmittedBy")
+  loanRepaymentsReviewed   LoanRepayment[]          @relation("LoanRepaymentReviewedBy")
+  transactionReversalsInitiated TransactionReversal[] @relation("TransactionReversalInitiatedBy")
 
   @@map("user")
 }
@@ -64,6 +68,10 @@ model Organisation {
   notificationDevices     NotificationDevice[]
   notificationPreferences NotificationPreference[]
   notifications           Notification[]
+  groups                  Group[]
+  loanRepayments          LoanRepayment[]
+  transactionReversals    TransactionReversal[]
+  memberObligations       MemberObligation[]
 
   @@index([district])
   @@index([status])
@@ -176,11 +184,28 @@ model OrganisationStaff {
   @@map("organisation_staff")
 }
 
+model Group {
+  id                    String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                 String                 @map("org_id") @db.Uuid
+  name                  String
+  description           String?
+  status                String                 @default("active")
+  createdAt             DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  org                   Organisation           @relation(fields: [orgId], references: [id])
+  memberships           Membership[]
+  contributionSchedules ContributionSchedule[]
+
+  @@index([orgId, status])
+  @@map("group")
+}
+
 model Membership {
   id                   String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   orgId                String             @map("org_id") @db.Uuid
   userId               String             @map("user_id") @db.Uuid
   roleId               String             @map("role_id") @db.Uuid
+  groupId              String?            @map("group_id") @db.Uuid
   status               String             @default("active")
   joinedAt             DateTime           @default(now()) @map("joined_at") @db.Timestamptz(6)
   leftAt               DateTime?          @map("left_at") @db.Timestamptz(6)
@@ -192,7 +217,9 @@ model Membership {
   org                  Organisation       @relation(fields: [orgId], references: [id])
   role                 Role               @relation(fields: [roleId], references: [id])
   user                 User               @relation(fields: [userId], references: [id])
+  group                Group?             @relation(fields: [groupId], references: [id])
   loanApplications     LoanApplication[]
+  loanRepayments       LoanRepayment[]
   membershipInvitesFor MembershipInvite[] @relation("InviteResultingMembership")
   paymentClaims        PaymentClaim[]
   receiptsIssued       Receipt[]
@@ -200,9 +227,11 @@ model Membership {
   notificationDevices  NotificationDevice[]
   notificationPreference NotificationPreference?
   notifications        Notification[]
+  memberObligations    MemberObligation[]
 
   @@unique([orgId, userId])
   @@index([orgId, roleId])
+  @@index([orgId, groupId])
   @@map("membership")
 }
 
@@ -239,6 +268,9 @@ model Transaction {
   paymentClaimResultOf    PaymentClaim?    @relation("PaymentClaimResultingTransaction")
   receipts                Receipt[]
   rotationQueuePayout     RotationQueue?   @relation("RotationPayoutTransaction")
+  loanRepaymentResultOf   LoanRepayment?   @relation("LoanRepaymentResultingTransaction")
+  originalReversal        TransactionReversal? @relation("OriginalTransactionReversal")
+  asReversalOf            TransactionReversal? @relation("ReversalTransaction")
   initiator               User             @relation("TransactionInitiatedBy", fields: [initiatedBy], references: [id])
   org                     Organisation     @relation(fields: [orgId], references: [id])
 
@@ -267,6 +299,7 @@ model LedgerEntry {
 model ContributionSchedule {
   id                   String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   orgId                String          @map("org_id") @db.Uuid
+  groupId              String?         @map("group_id") @db.Uuid
   name                 String
   frequency            String
   amountExpected       BigInt          @map("amount_expected")
@@ -276,10 +309,12 @@ model ContributionSchedule {
   createdAt            DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   org                  Organisation    @relation(fields: [orgId], references: [id])
+  group                Group?          @relation(fields: [groupId], references: [id])
   paymentClaims        PaymentClaim[]
   rotationQueueEntries RotationQueue[]
 
   @@index([orgId, status])
+  @@index([orgId, groupId])
   @@map("contribution_schedule")
 }
 
@@ -512,6 +547,8 @@ model LoanApplication {
   orgId                  String                   @map("org_id") @db.Uuid
   membershipId           String                   @map("membership_id") @db.Uuid
   requestedAmount        BigInt                   @map("requested_amount")
+  interestRate           Decimal?                 @map("interest_rate") @db.Decimal(5, 2)
+  termMonths             Int?                     @map("term_months")
   purpose                String
   status                 String                   @default("pending")
   decisionReason         String?                  @map("decision_reason")
@@ -521,6 +558,7 @@ model LoanApplication {
   createdAt              DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt              DateTime                 @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   comments               LoanApplicationComment[]
+  loanRepayments         LoanRepayment[]
   membership             Membership               @relation(fields: [membershipId], references: [id])
   org                    Organisation             @relation(fields: [orgId], references: [id])
   resultingTransaction   Transaction?             @relation("LoanApplicationResultingTransaction", fields: [resultingTransactionId], references: [id])
@@ -528,6 +566,68 @@ model LoanApplication {
 
   @@index([orgId, status])
   @@map("loan_application")
+}
+
+model LoanRepayment {
+  id                     String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                  String          @map("org_id") @db.Uuid
+  loanApplicationId      String          @map("loan_application_id") @db.Uuid
+  membershipId           String          @map("membership_id") @db.Uuid
+  amount                 BigInt
+  method                 String
+  reference              String?
+  notes                  String?
+  idempotencyKey         String?         @map("idempotency_key")
+  status                 String          @default("pending")
+  submittedByUserId      String          @map("submitted_by_user_id") @db.Uuid
+  reviewedByUserId       String?         @map("reviewed_by_user_id") @db.Uuid
+  reviewedAt             DateTime?       @map("reviewed_at") @db.Timestamptz(6)
+  rejectionReason        String?         @map("rejection_reason")
+  resultingTransactionId String?         @unique @map("resulting_transaction_id") @db.Uuid
+  createdAt              DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  loanApplication        LoanApplication @relation(fields: [loanApplicationId], references: [id])
+  membership             Membership      @relation(fields: [membershipId], references: [id])
+  org                    Organisation    @relation(fields: [orgId], references: [id])
+  resultingTransaction   Transaction?    @relation("LoanRepaymentResultingTransaction", fields: [resultingTransactionId], references: [id])
+  reviewedByUser         User?           @relation("LoanRepaymentReviewedBy", fields: [reviewedByUserId], references: [id])
+  submittedByUser        User            @relation("LoanRepaymentSubmittedBy", fields: [submittedByUserId], references: [id])
+
+  @@unique([orgId, idempotencyKey])
+  @@index([orgId, status])
+  @@index([loanApplicationId])
+  @@map("loan_repayment")
+}
+
+model TransactionReversal {
+  id                    String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                 String       @map("org_id") @db.Uuid
+  originalTransactionId String       @unique @map("original_transaction_id") @db.Uuid
+  reversalTransactionId String       @unique @map("reversal_transaction_id") @db.Uuid
+  reason                String
+  initiatedByUserId     String       @map("initiated_by_user_id") @db.Uuid
+  createdAt             DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  org                   Organisation @relation(fields: [orgId], references: [id])
+  originalTransaction   Transaction  @relation("OriginalTransactionReversal", fields: [originalTransactionId], references: [id])
+  reversalTransaction   Transaction  @relation("ReversalTransaction", fields: [reversalTransactionId], references: [id])
+  initiatedByUser       User         @relation("TransactionReversalInitiatedBy", fields: [initiatedByUserId], references: [id])
+
+  @@index([orgId])
+  @@map("transaction_reversal")
+}
+
+model VerificationCode {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  purpose    String
+  codeHash   String    @map("code_hash")
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(6)
+  consumedAt DateTime? @map("consumed_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  user       User      @relation(fields: [userId], references: [id])
+
+  @@index([userId, purpose, consumedAt])
+  @@map("verification_code")
 }
 
 /// Append-only comment thread on a LoanApplication — either the applying member
@@ -594,4 +694,30 @@ model Notification {
 
   @@index([orgId, membershipId, createdAt])
   @@map("notification")
+}
+
+/// Tenant-scoped monetary obligation: meeting fines, loan installments, penalties.
+model MemberObligation {
+  id                String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId             String       @map("org_id") @db.Uuid
+  membershipId      String       @map("membership_id") @db.Uuid
+  obligationType    String       @map("obligation_type")
+  sourceType        String       @map("source_type")
+  sourceId          String?      @map("source_id") @db.Uuid
+  amount            BigInt
+  dueDate           DateTime?    @map("due_date") @db.Timestamptz(6)
+  status            String       @default("pending")
+  description       String?
+  policySnapshot    Json?        @map("policy_snapshot")
+  paidTransactionId String?      @map("paid_transaction_id") @db.Uuid
+  waivedByUserId    String?      @map("waived_by_user_id") @db.Uuid
+  waivedAt          DateTime?    @map("waived_at") @db.Timestamptz(6)
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  org               Organisation @relation(fields: [orgId], references: [id])
+  membership        Membership   @relation(fields: [membershipId], references: [id])
+
+  @@index([orgId, membershipId, status])
+  @@index([orgId, status, dueDate])
+  @@map("member_obligation")
 }

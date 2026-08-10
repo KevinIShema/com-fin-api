@@ -13,7 +13,8 @@ export type TransactionType =
   | 'fee'
   | 'correction'
   | 'manual_adjustment'
-  | 'loan_disbursement';
+  | 'loan_disbursement'
+  | 'loan_repayment';
 
 export type EntryDirection = 'debit' | 'credit';
 
@@ -66,6 +67,9 @@ export interface LedgerEntryRecord {
   direction: EntryDirection;
   amount: bigint;
   createdAt: Date;
+  occurredAt: Date;
+  transactionType: string;
+  transactionDescription: string | null;
 }
 
 export interface AccountRecord {

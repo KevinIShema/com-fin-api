@@ -82,6 +82,9 @@ export class MeetingsService {
       ...(input.minutes !== undefined ? { minutes: input.minutes } : {}),
       ...(input.status !== undefined ? { status: input.status } : {}),
     });
+    if (input.status === 'completed' && existing.status !== 'completed') {
+      this.eventEmitter.emit(EVENT_NAMES.MEETING_FINALIZED, { orgId, meetingId });
+    }
     return this.toMeetingView(record);
   }
 

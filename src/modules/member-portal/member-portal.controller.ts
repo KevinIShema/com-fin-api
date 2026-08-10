@@ -1,10 +1,11 @@
 import { Controller, Get, Param, ParseUUIDPipe, Post, Body, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { CurrentOrg } from '../../common/tenancy/decorators/current-org.decorator';
+import { CurrentUser } from '../../common/auth/decorators/current-user.decorator';
 import { RequiresPermission } from '../../common/rbac/decorators/requires-permission.decorator';
 import { RequiresModule } from '../../common/rbac/decorators/requires-module.decorator';
 import { assertOrgMatch } from '../../common/tenancy/assert-org-match';
-import type { TenantRequestContext } from '../../common/auth/jwt-payload.interface';
+import type { AuthenticatedUser, TenantRequestContext } from '../../common/auth/jwt-payload.interface';
 import { MemberDashboardService } from './member-dashboard.service';
 import { MemberSavingsService } from './member-savings.service';
 import { MemberAttendanceService } from './member-attendance.service';
@@ -19,6 +20,16 @@ import {
 } from './dto/member-savings.response.dto';
 import { MemberAttendanceSummaryResponseDto } from './dto/member-attendance.response.dto';
 import { MemberContributionHistoryQueryDto, MemberExportStatementDto } from './dto/member-query.dto';
+import {
+  MemberClaimContributionDto,
+  MemberPaymentMethodsResponseDto,
+} from './dto/member-contribution-claim.dto';
+import { MemberContributionsService } from './member-contributions.service';
+import { PendingContributionResponseDto } from '../pending-contributions/dto/pending-contribution.response.dto';
+import { IdempotencyKey } from '../../common/http/decorators/idempotency-key.decorator';
+import { MemberLoansService } from './member-loans.service';
+import { MemberLoanSummaryResponseDto } from './dto/member-loans.response.dto';
+import { ObligationResponseDto } from '../obligations/dto/obligation.dto';
 
 @ApiTags('member-portal')
 @ApiBearerAuth('access-token')
@@ -46,7 +57,10 @@ export class MemberDashboardController {
 @RequiresModule('savings')
 @Controller({ path: 'organisations/:orgId/savings', version: '1' })
 export class MemberSavingsController {
-  constructor(private readonly savingsService: MemberSavingsService) {}
+  constructor(
+    private readonly savingsService: MemberSavingsService,
+    private readonly contributionsService: MemberContributionsService,
+  ) {}
 
   @Get('summary')
   @RequiresPermission('read', 'LedgerEntry')
@@ -100,6 +114,44 @@ export class MemberSavingsController {
     assertMemberCaller(tenant);
     return this.savingsService.exportStatement(orgId, tenant, dto.periodStart, dto.periodEnd);
   }
+
+  @Get('payment-methods')
+  @RequiresPermission('read', 'PaymentClaim')
+  @ApiOkResponse({ type: MemberPaymentMethodsResponseDto })
+  async getPaymentMethods(@CurrentOrg() tenant: TenantRequestContext, @Param('orgId', ParseUUIDPipe) orgId: string) {
+    assertOrgMatch(orgId, tenant);
+    assertMemberCaller(tenant);
+    return this.contributionsService.getPaymentMethods();
+  }
+
+  @Post('contributions/claim')
+  @RequiresPermission('create', 'PaymentClaim')
+  @ApiOkResponse({ type: PendingContributionResponseDto })
+  async claimContribution(
+    @CurrentOrg() tenant: TenantRequestContext,
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Body() dto: MemberClaimContributionDto,
+    @IdempotencyKey() idempotencyKey: string,
+  ) {
+    assertOrgMatch(orgId, tenant);
+    assertMemberCaller(tenant);
+    return this.contributionsService.claim(orgId, tenant, user.id, dto, idempotencyKey);
+  }
+
+  @Get('contributions/claims/:claimId')
+  @RequiresPermission('read', 'PaymentClaim')
+  @ApiOkResponse({ type: PendingContributionResponseDto })
+  async getContributionClaim(
+    @CurrentOrg() tenant: TenantRequestContext,
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('claimId', ParseUUIDPipe) claimId: string,
+  ) {
+    assertOrgMatch(orgId, tenant);
+    assertMemberCaller(tenant);
+    return this.contributionsService.getClaim(orgId, tenant, user.id, claimId);
+  }
 }
 
 @ApiTags('member-portal')
@@ -117,5 +169,32 @@ export class MemberAttendanceController {
     assertOrgMatch(orgId, tenant);
     assertMemberCaller(tenant);
     return this.attendanceService.getSummary(orgId, tenant.membershipId);
+  }
+}
+
+@ApiTags('member-portal')
+@ApiBearerAuth('access-token')
+@ApiSecurity('selected-org')
+@RequiresModule('loans')
+@Controller({ path: 'organisations/:orgId/loans', version: '1' })
+export class MemberLoansController {
+  constructor(private readonly loansService: MemberLoansService) {}
+
+  @Get('summary')
+  @RequiresPermission('read', 'LoanApplication')
+  @ApiOkResponse({ type: MemberLoanSummaryResponseDto })
+  async getSummary(@CurrentOrg() tenant: TenantRequestContext, @Param('orgId', ParseUUIDPipe) orgId: string) {
+    assertOrgMatch(orgId, tenant);
+    assertMemberCaller(tenant);
+    return this.loansService.getSummary(orgId, tenant.membershipId);
+  }
+
+  @Get('schedule')
+  @RequiresPermission('read', 'MemberObligation')
+  @ApiOkResponse({ type: [ObligationResponseDto] })
+  async getSchedule(@CurrentOrg() tenant: TenantRequestContext, @Param('orgId', ParseUUIDPipe) orgId: string) {
+    assertOrgMatch(orgId, tenant);
+    assertMemberCaller(tenant);
+    return this.loansService.getSchedule(orgId, tenant.membershipId);
   }
 }

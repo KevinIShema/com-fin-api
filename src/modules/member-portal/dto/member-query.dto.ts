@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsIn, IsInt, IsOptional, Max, Min } from 'class-validator';
+import { IsDateString, IsIn, IsInt, IsOptional, Max, Min } from 'class-validator';
 
 export class MemberContributionHistoryQueryDto {
   @ApiPropertyOptional({ default: 20, minimum: 1, maximum: 100 })
@@ -14,9 +14,11 @@ export class MemberContributionHistoryQueryDto {
 
 export class MemberExportStatementDto {
   @ApiProperty({ example: '2026-01-01' })
+  @IsDateString()
   periodStart!: string;
 
   @ApiProperty({ example: '2026-06-30' })
+  @IsDateString()
   periodEnd!: string;
 }
 

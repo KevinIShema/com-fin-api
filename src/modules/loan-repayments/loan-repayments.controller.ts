@@ -2,6 +2,7 @@ import { Body, Controller, Get, HttpCode, HttpStatus, NotFoundException, Param, 
 import { ApiBearerAuth, ApiCreatedResponse, ApiOkResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { CurrentOrg } from '../../common/tenancy/decorators/current-org.decorator';
 import { CurrentUser } from '../../common/auth/decorators/current-user.decorator';
+import { RequiresModule } from '../../common/rbac/decorators/requires-module.decorator';
 import { RequiresPermission } from '../../common/rbac/decorators/requires-permission.decorator';
 import { Audited } from '../../common/audit/decorators/audited.decorator';
 import { assertOrgMatch } from '../../common/tenancy/assert-org-match';
@@ -23,6 +24,7 @@ import {
 @ApiTags('loan-repayments')
 @ApiBearerAuth('access-token')
 @ApiSecurity('selected-org')
+@RequiresModule('loans')
 @Controller({ path: 'organisations/:orgId/loan-repayments', version: '1' })
 export class LoanRepaymentsController {
   constructor(private readonly service: LoanRepaymentsService) {}

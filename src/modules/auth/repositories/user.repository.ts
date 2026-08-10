@@ -61,6 +61,10 @@ export class UserRepository {
     }
   }
 
+  async updatePasswordHash(userId: string, passwordHash: string): Promise<void> {
+    await this.prisma.user.update({ where: { id: userId }, data: { passwordHash } });
+  }
+
   private toUserRecord(row: {
     id: string;
     email: string | null;

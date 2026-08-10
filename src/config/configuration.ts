@@ -38,6 +38,15 @@ export interface AppConfig {
     maxPageSize: number;
   };
   logLevel: string;
+  mail: {
+    enabled: boolean;
+    host: string;
+    port: number;
+    secure: boolean;
+    user: string;
+    pass: string;
+    from: string;
+  };
   version: {
     number: string;
     commit: string | null;
@@ -56,7 +65,7 @@ export default (): AppConfig => ({
   },
   jwt: {
     accessSecret: process.env.JWT_ACCESS_SECRET ?? '',
-    accessTtl: process.env.JWT_ACCESS_TTL ?? '15m',
+    accessTtl: process.env.JWT_ACCESS_TTL ?? '24h',
     refreshSecret: process.env.JWT_REFRESH_SECRET ?? '',
     refreshTtl: process.env.JWT_REFRESH_TTL ?? '30d',
   },
@@ -75,6 +84,15 @@ export default (): AppConfig => ({
     maxPageSize: PAGINATION_DEFAULTS.maxPageSize,
   },
   logLevel: process.env.LOG_LEVEL ?? 'info',
+  mail: {
+    enabled: Boolean(process.env.SMTP_HOST),
+    host: process.env.SMTP_HOST ?? '',
+    port: parseInt(process.env.SMTP_PORT ?? '587', 10),
+    secure: process.env.SMTP_SECURE === 'true',
+    user: process.env.SMTP_USER ?? '',
+    pass: process.env.SMTP_PASS ?? '',
+    from: process.env.SMTP_FROM ?? 'Com-Fin <noreply@com-fin.local>',
+  },
   // VERCEL_GIT_COMMIT_SHA is injected automatically by Vercel's build system —
   // no new env var to declare/document, and it's absent (null) in local dev,
   // which is expected, not an error (not declared in validation.schema.ts:

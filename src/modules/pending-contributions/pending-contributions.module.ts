@@ -8,6 +8,6 @@ import { PaymentClaimRepository } from './repositories/payment-claim.repository'
   imports: [LedgerModule],
   controllers: [PendingContributionsController],
   providers: [PendingContributionsService, PaymentClaimRepository],
-  exports: [PaymentClaimRepository],
+  exports: [PaymentClaimRepository, PendingContributionsService],
 })
 export class PendingContributionsModule {}

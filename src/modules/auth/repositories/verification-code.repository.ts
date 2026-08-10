@@ -12,6 +12,13 @@ export class VerificationCodeRepository {
     await this.prisma.verificationCode.create({ data: { userId, purpose, codeHash, expiresAt } });
   }
 
+  async invalidateActive(userId: string, purpose: VerificationCodePurpose): Promise<void> {
+    await this.prisma.verificationCode.updateMany({
+      where: { userId, purpose, consumedAt: null },
+      data: { consumedAt: new Date() },
+    });
+  }
+
   /** The latest unconsumed, unexpired code for this user/purpose — there should only ever be zero or one, since issuing a new one supersedes any prior (see PasswordResetService). */
   async findActive(
     userId: string,

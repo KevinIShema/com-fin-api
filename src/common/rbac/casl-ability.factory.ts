@@ -88,6 +88,7 @@ export class CaslAbilityFactory {
       grant({ can }, ['read', 'create'], 'PaymentClaim', { orgId: subject.orgId, membershipId: subject.membershipId });
       grant({ can }, ['read', 'create'], 'LoanApplication', { orgId: subject.orgId, membershipId: subject.membershipId });
       grant({ can }, 'update', 'MeetingRsvp', { orgId: subject.orgId, membershipId: subject.membershipId });
+      grant({ can }, ['read', 'update'], 'MemberObligation', { orgId: subject.orgId, membershipId: subject.membershipId });
     }
 
     return build();

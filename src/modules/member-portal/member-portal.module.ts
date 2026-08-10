@@ -6,16 +6,21 @@ import { PendingContributionsModule } from '../pending-contributions/pending-con
 import { StatementsModule } from '../statements/statements.module';
 import { MeetingsModule } from '../meetings/meetings.module';
 import { RotationModule } from '../rotation/rotation.module';
+import { LoanApplicationsModule } from '../loan-applications/loan-applications.module';
+import { ObligationsModule } from '../obligations/obligations.module';
 import {
   MemberAttendanceController,
   MemberDashboardController,
+  MemberLoansController,
   MemberSavingsController,
 } from './member-portal.controller';
 import { MemberAuthController } from './member-auth.controller';
 import { MemberMembershipsService } from './member-memberships.service';
 import { MemberSavingsService } from './member-savings.service';
 import { MemberDashboardService } from './member-dashboard.service';
+import { MemberContributionsService } from './member-contributions.service';
 import { MemberAttendanceService } from './member-attendance.service';
+import { MemberLoansService } from './member-loans.service';
 
 @Module({
   imports: [
@@ -26,13 +31,23 @@ import { MemberAttendanceService } from './member-attendance.service';
     StatementsModule,
     MeetingsModule,
     RotationModule,
+    LoanApplicationsModule,
+    ObligationsModule,
   ],
-  controllers: [MemberAuthController, MemberDashboardController, MemberSavingsController, MemberAttendanceController],
+  controllers: [
+    MemberAuthController,
+    MemberDashboardController,
+    MemberSavingsController,
+    MemberAttendanceController,
+    MemberLoansController,
+  ],
   providers: [
     MemberMembershipsService,
     MemberSavingsService,
     MemberDashboardService,
     MemberAttendanceService,
+    MemberContributionsService,
+    MemberLoansService,
   ],
 })
 export class MemberPortalModule {}

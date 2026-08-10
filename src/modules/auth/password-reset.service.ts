@@ -1,20 +1,17 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Inject, Logger } from '@nestjs/common';
 import { randomInt } from 'node:crypto';
 import { UserRepository } from './repositories/user.repository';
 import { VerificationCodeRepository } from './repositories/verification-code.repository';
 import { PasswordService } from './password.service';
 import { InvalidOrExpiredResetCodeError } from './domain/auth.errors';
+import {
+  PASSWORD_RESET_DELIVERY,
+  type PasswordResetDeliveryProvider,
+} from './delivery/password-reset-delivery.interface';
 
 const CODE_TTL_MS = 10 * 60 * 1000;
+const CODE_TTL_MINUTES = 10;
 
-/**
- * Forgot-password / reset-password flow. No email/SMS provider is wired up
- * yet (Nodemailer/AfricasTalking come later) — delivery is a structured log
- * line for now, so the flow is fully testable end-to-end without one. This
- * mirrors PaymentClaim's manual-confirmation flow standing in for a payment
- * gateway: build the real state machine now, swap only the delivery
- * mechanism later without touching forgotPassword/resetPassword's contract.
- */
 @Injectable()
 export class PasswordResetService {
   private readonly logger = new Logger(PasswordResetService.name);
@@ -23,31 +20,60 @@ export class PasswordResetService {
     private readonly userRepository: UserRepository,
     private readonly verificationCodeRepository: VerificationCodeRepository,
     private readonly passwordService: PasswordService,
+    @Inject(PASSWORD_RESET_DELIVERY)
+    private readonly delivery: PasswordResetDeliveryProvider,
   ) {}
 
   /**
    * Always succeeds from the caller's perspective regardless of whether
-   * `identifier` matches an account — silently no-ops otherwise. Revealing
-   * account existence via this endpoint's response is exactly the
-   * enumeration side channel a forgot-password flow must not open.
+   * `identifier` matches an account — silently no-ops otherwise.
    */
   async forgotPassword(identifier: string): Promise<void> {
     const user = await this.userRepository.findByEmailOrPhone(identifier);
     if (!user) return;
+
+    await this.verificationCodeRepository.invalidateActive(user.id, 'password_reset');
 
     const code = String(randomInt(100_000, 1_000_000));
     const codeHash = await this.passwordService.hash(code);
     const expiresAt = new Date(Date.now() + CODE_TTL_MS);
     await this.verificationCodeRepository.create(user.id, 'password_reset', codeHash, expiresAt);
 
-    // Stands in for real email/SMS delivery until Nodemailer/AfricasTalike
-    // are wired up. `identifier` (not the user's full record) is logged
-    // deliberately — enough to correlate who requested it without dumping
-    // the whole user row.
-    this.logger.log(`[PasswordReset] Verification code for ${identifier}: ${code} (expires in 10m)`);
+    try {
+      await this.delivery.sendResetCode({
+        identifier,
+        email: user.email,
+        phone: user.phone,
+        code,
+        expiresInMinutes: CODE_TTL_MINUTES,
+        preferredLanguage: user.preferredLanguage,
+      });
+    } catch (err) {
+      this.logger.error(`[PasswordReset] Failed to deliver code for ${identifier}`, err);
+      // Still log for dev recovery if SMTP fails
+      this.logger.log(
+        `[PasswordReset] Fallback code for ${identifier}: ${code} (expires in ${CODE_TTL_MINUTES}m)`,
+      );
+    }
+  }
+
+  /** Validates the OTP without consuming it — used before the new-password step. */
+  async verifyResetCode(identifier: string, code: string): Promise<void> {
+    await this.assertValidCode(identifier, code);
   }
 
   async resetPassword(identifier: string, code: string, newPassword: string): Promise<void> {
+    const active = await this.assertValidCode(identifier, code);
+
+    const user = await this.userRepository.findByEmailOrPhone(identifier);
+    if (!user) throw new InvalidOrExpiredResetCodeError();
+
+    const passwordHash = await this.passwordService.hash(newPassword);
+    await this.userRepository.updatePasswordHash(user.id, passwordHash);
+    await this.verificationCodeRepository.consume(active.id);
+  }
+
+  private async assertValidCode(identifier: string, code: string): Promise<{ id: string; codeHash: string }> {
     const user = await this.userRepository.findByEmailOrPhone(identifier);
     if (!user) throw new InvalidOrExpiredResetCodeError();
 
@@ -57,11 +83,6 @@ export class PasswordResetService {
     const validCode = await this.passwordService.verify(active.codeHash, code);
     if (!validCode) throw new InvalidOrExpiredResetCodeError();
 
-    const passwordHash = await this.passwordService.hash(newPassword);
-    await this.userRepository.updatePasswordHash(user.id, passwordHash);
-    // Consumed only after the password update succeeds — if updatePasswordHash
-    // somehow throws, the code stays valid for a retry rather than being
-    // silently burned.
-    await this.verificationCodeRepository.consume(active.id);
+    return active;
   }
 }

@@ -49,7 +49,7 @@ const ALL_SUBJECT_ACTIONS: Record<string, string[]> = {
   payment_claim: ['create', 'read', 'update'],
   loan_application: ['create', 'read', 'update'],
   loan_repayment: ['create', 'read', 'update'],
-  notification: ['read', 'update'],
+  member_obligation: ['create', 'read', 'update'],
   audit_log: ['read'],
 };
 
@@ -104,6 +104,8 @@ const ROLE_PERMISSION_GRANTS: Record<(typeof ORG_ROLES)[number]['key'], string[]
     // repayments are member-submitted only.
     'loan_repayment:read',
     'loan_repayment:update',
+    'member_obligation:read',
+    'member_obligation:update',
     'notification:read',
     'notification:update',
     'audit_log:read',
@@ -150,20 +152,26 @@ const ROLE_PERMISSION_GRANTS: Record<(typeof ORG_ROLES)[number]['key'], string[]
     'loan_application:read',
     'loan_repayment:create',
     'loan_repayment:read',
+    'member_obligation:read',
+    'member_obligation:update',
   ],
 };
 
 /**
- * Login-testable seed accounts, one per role — same password for all, so the
- * only thing that varies between logins is which role/portal you're exercising.
- * Admin-portal accounts (org_admin/treasurer/secretary/member) are memberships on
- * SEED_ORG_NAME. The platform-portal account (platform_admin) is a
- * platform_membership row — no organisation involved.
+ * Login-testable seed accounts for local/dev use.
+ * Admin portal: admin@gmail.com (org_admin)
+ * Platform portal: admin1@gmail.com (platform_admin)
+ * Member app: user@gmail.com (member)
  */
-const SEED_PASSWORD = 'Passw0rd!123';
+const SEED_PASSWORD = 'Rwanda123@';
 const SEED_ORG_NAME = 'Seed Test Ibimina';
 const SEED_PENDING_ORG_NAME = 'Seed Pending Ibimina';
-const SEED_EMAIL_DOMAIN = 'seed.test';
+
+const SEED_ACCOUNTS = {
+  orgAdmin: { email: 'admin@gmail.com', fullName: 'Organisation Admin' },
+  platformAdmin: { email: 'admin1@gmail.com', fullName: 'Platform Admin' },
+  member: { email: 'user@gmail.com', fullName: 'Test Member' },
+} as const;
 
 // The nav-bearing module keys from com-fin-admin's MODULE_CATALOGUE (the rest
 // are reserved keys with no Phase-1 UI yet). Registration never enables these
@@ -188,45 +196,51 @@ async function seedTestAccounts(): Promise<void> {
   console.log(`Seed organisation: ${org.name} (${org.id})`);
 
   const orgId = org.id;
-  let orgAdminUserId: string | undefined;
+  const orgAdminRole = await prisma.role.findUniqueOrThrow({ where: { key: 'org_admin' } });
+  const memberRole = await prisma.role.findUniqueOrThrow({ where: { key: 'member' } });
+
   // membership/organisation_staff RLS FORCEs even on the migrate/owner role,
   // and their WITH CHECK clauses (unlike USING) have no missing_ok fallback —
   // app.current_org_id must be set for the duration of the insert/update,
   // same as TenantContextService.withOrgScope() does per-request.
+  let orgAdminUserId: string | undefined;
   await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT set_config('app.current_org_id', ${orgId}, true)`;
-    for (const role of ORG_ROLES) {
-      const email = `${role.key}@${SEED_EMAIL_DOMAIN}`;
-      const user = await prisma.user.upsert({
-        where: { email },
-        // Explicit here (not just relying on the column default) so re-running
-        // seed against a DB seeded before the 'en' default lands still fixes
-        // these test accounts — preferredLanguage is otherwise strictly
-        // self-service, never assigned on a real user's behalf.
-        update: { passwordHash, preferredLanguage: 'en' },
-        create: { email, passwordHash, fullName: `Seed ${role.name}`, preferredLanguage: 'en' },
-      });
-      const roleRow = await prisma.role.findUniqueOrThrow({ where: { key: role.key } });
 
-      // The staff/member split: org_admin/treasurer/secretary are
-      // organisation_staff (one org per account, com-fin-admin); plain
-      // 'member' stays a Membership row (multi-org, com-fin-member-app).
-      if (role.key === 'member') {
-        await tx.membership.upsert({
-          where: { orgId_userId: { orgId, userId: user.id } },
-          update: { roleId: roleRow.id, status: 'active' },
-          create: { orgId, userId: user.id, roleId: roleRow.id },
-        });
-      } else {
-        if (role.key === 'org_admin') orgAdminUserId = user.id;
-        await tx.organisationStaff.upsert({
-          where: { userId: user.id },
-          update: { orgId, roleId: roleRow.id, status: 'active' },
-          create: { orgId, userId: user.id, roleId: roleRow.id },
-        });
-      }
-      console.log(`  Admin portal — ${role.key}: ${email} / ${SEED_PASSWORD}`);
-    }
+    const orgAdminUser = await prisma.user.upsert({
+      where: { email: SEED_ACCOUNTS.orgAdmin.email },
+      update: { passwordHash, preferredLanguage: 'en', fullName: SEED_ACCOUNTS.orgAdmin.fullName },
+      create: {
+        email: SEED_ACCOUNTS.orgAdmin.email,
+        passwordHash,
+        fullName: SEED_ACCOUNTS.orgAdmin.fullName,
+        preferredLanguage: 'en',
+      },
+    });
+    orgAdminUserId = orgAdminUser.id;
+    await tx.organisationStaff.upsert({
+      where: { userId: orgAdminUser.id },
+      update: { orgId, roleId: orgAdminRole.id, status: 'active' },
+      create: { orgId, userId: orgAdminUser.id, roleId: orgAdminRole.id },
+    });
+    console.log(`  Admin portal — org_admin: ${SEED_ACCOUNTS.orgAdmin.email} / ${SEED_PASSWORD}`);
+
+    const memberUser = await prisma.user.upsert({
+      where: { email: SEED_ACCOUNTS.member.email },
+      update: { passwordHash, preferredLanguage: 'en', fullName: SEED_ACCOUNTS.member.fullName },
+      create: {
+        email: SEED_ACCOUNTS.member.email,
+        passwordHash,
+        fullName: SEED_ACCOUNTS.member.fullName,
+        preferredLanguage: 'en',
+      },
+    });
+    await tx.membership.upsert({
+      where: { orgId_userId: { orgId, userId: memberUser.id } },
+      update: { roleId: memberRole.id, status: 'active' },
+      create: { orgId, userId: memberUser.id, roleId: memberRole.id },
+    });
+    console.log(`  Member app — member: ${SEED_ACCOUNTS.member.email} / ${SEED_PASSWORD}`);
 
     // organisation_module FORCEs RLS same as membership — app.current_org_id
     // must be set for this connection, same set_config call covers both.
@@ -256,28 +270,30 @@ async function seedTestAccounts(): Promise<void> {
     console.log(`Seed pending organisation: ${pendingOrg.name} (${pendingOrg.id}) — awaiting platform approval`);
   }
 
-  for (const role of PLATFORM_ROLES) {
-    const email = `${role.key}@${SEED_EMAIL_DOMAIN}`;
-    const user = await prisma.user.upsert({
-      where: { email },
-      update: { passwordHash, preferredLanguage: 'en' },
-      create: { email, passwordHash, fullName: `Seed ${role.name}`, preferredLanguage: 'en' },
-    });
-    const roleRow = await prisma.role.findUniqueOrThrow({ where: { key: role.key } });
-    await prisma.platformMembership.upsert({
-      where: { userId: user.id },
-      update: { roleId: roleRow.id, status: 'active' },
-      create: { userId: user.id, roleId: roleRow.id },
-    });
-    console.log(`  Platform portal — ${role.key}: ${email} / ${SEED_PASSWORD}`);
-  }
+  const platformAdminRole = await prisma.role.findUniqueOrThrow({ where: { key: 'platform_admin' } });
+  const platformAdminUser = await prisma.user.upsert({
+    where: { email: SEED_ACCOUNTS.platformAdmin.email },
+    update: { passwordHash, preferredLanguage: 'en', fullName: SEED_ACCOUNTS.platformAdmin.fullName },
+    create: {
+      email: SEED_ACCOUNTS.platformAdmin.email,
+      passwordHash,
+      fullName: SEED_ACCOUNTS.platformAdmin.fullName,
+      preferredLanguage: 'en',
+    },
+  });
+  await prisma.platformMembership.upsert({
+    where: { userId: platformAdminUser.id },
+    update: { roleId: platformAdminRole.id, status: 'active' },
+    create: { userId: platformAdminUser.id, roleId: platformAdminRole.id },
+  });
+  console.log(`  Platform portal — platform_admin: ${SEED_ACCOUNTS.platformAdmin.email} / ${SEED_PASSWORD}`);
 }
 
 /** Demo schedule, queue entry, and rotation-pool balance for exercising /rotation in dev. */
 async function seedRotationDemoData(orgId: string, initiatedByUserId: string | undefined): Promise<void> {
   if (!initiatedByUserId) return;
 
-  const memberUser = await prisma.user.findUnique({ where: { email: `member@${SEED_EMAIL_DOMAIN}` } });
+  const memberUser = await prisma.user.findUnique({ where: { email: SEED_ACCOUNTS.member.email } });
   if (!memberUser) return;
 
   await prisma.$transaction(async (tx) => {
@@ -301,7 +317,7 @@ async function seedRotationDemoData(orgId: string, initiatedByUserId: string | u
       }));
 
     const existingEntry = await tx.rotationQueue.findFirst({
-      where: { orgId, membershipId: membership.id, contributionScheduleId: schedule.id },
+      where: { orgId, contributionScheduleId: schedule.id, position: 1 },
     });
     if (!existingEntry) {
       await tx.rotationQueue.create({

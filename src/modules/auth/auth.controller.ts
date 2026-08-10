@@ -26,6 +26,7 @@ import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { SelectOrganisationDto } from './dto/select-organisation.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
+import { VerifyResetCodeDto } from './dto/verify-reset-code.dto';
 import { UpdateLanguageDto } from './dto/update-language.dto';
 import { AuthResponseDto, MembershipSummaryDto, SessionResponseDto } from './dto/auth-response.dto';
 import {
@@ -110,6 +111,19 @@ export class AuthController {
   }
 
   @Public()
+  @Post('verify-reset-code')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  async verifyResetCode(@Body() dto: VerifyResetCodeDto): Promise<void> {
+    try {
+      await this.passwordResetService.verifyResetCode(dto.identifier, dto.code);
+    } catch (err) {
+      if (err instanceof InvalidOrExpiredResetCodeError) throw new UnauthorizedException(err.message, { cause: err });
+      throw err;
+    }
+  }
+
+  @Public()
   @Post('reset-password')
   @HttpCode(HttpStatus.NO_CONTENT)
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
@@ -150,7 +164,7 @@ export class AuthController {
   @ApiBearerAuth('access-token')
   @ApiOkResponse({ type: UpdateLanguageDto })
   async updateMyLanguage(@CurrentUser() user: AuthenticatedUser, @Body() dto: UpdateLanguageDto): Promise<UpdateLanguageDto> {
-    await this.authService.updateOwnLanguage(user.id, dto.preferredLanguage);
+    await this.authService.updateOwnLanguage(user.id, dto.language);
     return dto;
   }
 

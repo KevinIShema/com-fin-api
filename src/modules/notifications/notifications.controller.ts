@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { CurrentOrg } from '../../common/tenancy/decorators/current-org.decorator';
 import { RequiresPermission } from '../../common/rbac/decorators/requires-permission.decorator';
@@ -26,6 +26,32 @@ export class NotificationsController {
     assertOrgMatch(orgId, tenant);
     assertMemberCaller(tenant);
     return this.notificationsService.list(orgId, tenant.membershipId);
+  }
+
+  @Patch(':notificationId/read')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @RequiresPermission('update', 'Notification')
+  async markAsRead(
+    @CurrentOrg() tenant: TenantRequestContext,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('notificationId', ParseUUIDPipe) notificationId: string,
+  ): Promise<void> {
+    assertOrgMatch(orgId, tenant);
+    assertMemberCaller(tenant);
+    const updated = await this.notificationsService.markAsRead(orgId, tenant.membershipId, notificationId);
+    if (!updated) throw new NotFoundException('Notification not found.');
+  }
+
+  @Post('mark-all-read')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @RequiresPermission('update', 'Notification')
+  async markAllAsRead(
+    @CurrentOrg() tenant: TenantRequestContext,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+  ): Promise<void> {
+    assertOrgMatch(orgId, tenant);
+    assertMemberCaller(tenant);
+    await this.notificationsService.markAllAsRead(orgId, tenant.membershipId);
   }
 
   @Get('preferences')

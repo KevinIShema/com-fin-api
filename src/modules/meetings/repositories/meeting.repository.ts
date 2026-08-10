@@ -50,6 +50,15 @@ export class MeetingRepository {
     return row ? this.toMeetingRecord(row) : null;
   }
 
+  async findNextScheduled(orgId: string): Promise<MeetingRecord | null> {
+    const tx = this.tenantContext.getClient();
+    const row = await tx.meeting.findFirst({
+      where: { orgId, status: 'scheduled', scheduledAt: { gte: new Date() } },
+      orderBy: { scheduledAt: 'asc' },
+    });
+    return row ? this.toMeetingRecord(row) : null;
+  }
+
   async create(orgId: string, input: CreateMeetingInput): Promise<MeetingRecord> {
     const tx = this.tenantContext.getClient();
     const row = await tx.meeting.create({

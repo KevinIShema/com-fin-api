@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ReceiptNotFoundError, TransactionNotFoundError } from './domain/receipt.errors';
-import type { LedgerEntryRecord, TransactionRecord } from './domain/ledger.types';
+import type { LedgerEntryRecord, PostedTransaction, TransactionRecord } from './domain/ledger.types';
 import { LedgerRepository } from './repositories/ledger.repository';
 import { ReceiptRepository } from './repositories/receipt.repository';
 
@@ -96,7 +96,16 @@ export class TransactionQueryService {
     return entries.map(this.toLedgerEntryView);
   }
 
-  private toView = (record: TransactionRecord): TransactionView => ({ ...record });
+  private toView = (record: PostedTransaction | TransactionRecord): TransactionView => ({
+    id: record.id,
+    orgId: record.orgId,
+    transactionType: record.transactionType,
+    description: record.description,
+    idempotencyKey: record.idempotencyKey,
+    initiatedBy: record.initiatedBy,
+    occurredAt: record.occurredAt,
+    createdAt: 'createdAt' in record ? record.createdAt : record.occurredAt,
+  });
 
   private toLedgerEntryView = (record: LedgerEntryRecord): LedgerEntryView => ({
     id: record.id,

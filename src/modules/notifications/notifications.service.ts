@@ -45,6 +45,14 @@ export class NotificationsService {
     return this.repository.listForMember(orgId, membershipId);
   }
 
+  markAsRead(orgId: string, membershipId: string, notificationId: string) {
+    return this.repository.markAsRead(orgId, membershipId, notificationId);
+  }
+
+  markAllAsRead(orgId: string, membershipId: string) {
+    return this.repository.markAllAsRead(orgId, membershipId);
+  }
+
   getPreferences(orgId: string, membershipId: string) {
     return this.repository.getPreferences(orgId, membershipId);
   }

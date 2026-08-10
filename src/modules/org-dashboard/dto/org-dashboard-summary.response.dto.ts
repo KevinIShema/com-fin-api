@@ -11,4 +11,8 @@ export class OrgDashboardSummaryResponseDto {
   @ApiPropertyOptional({ nullable: true }) nextMeetingAt!: string | null;
   @ApiProperty({ description: '0–100 over the last 3 completed meetings.' }) attendanceRatePercent!: number;
   @ApiProperty() pendingApprovalsCount!: number;
+  @ApiProperty() pendingLoanApplicationsCount!: number;
+  @ApiProperty() pendingLoanRepaymentsCount!: number;
+  @ApiProperty() openObligationsCount!: number;
+  @ApiProperty() overdueObligationsCount!: number;
 }

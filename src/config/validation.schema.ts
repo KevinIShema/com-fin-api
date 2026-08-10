@@ -42,7 +42,7 @@ export const validationSchema = Joi.object({
   DATABASE_PLATFORM_BYPASS_URL: Joi.string().uri().required(),
 
   JWT_ACCESS_SECRET: Joi.string().min(16).required(),
-  JWT_ACCESS_TTL: Joi.string().default('15m'),
+  JWT_ACCESS_TTL: Joi.string().default('24h'),
   JWT_REFRESH_SECRET: Joi.string().min(16).required(),
   JWT_REFRESH_TTL: Joi.string().default('30d'),
 
@@ -54,4 +54,12 @@ export const validationSchema = Joi.object({
   THROTTLE_LIMIT: Joi.number().default(10),
 
   LOG_LEVEL: Joi.string().default('info'),
+
+  // --- Mail (optional — when SMTP_HOST is unset, OTP is logged to console) ---
+  SMTP_HOST: Joi.string().allow('').default(''),
+  SMTP_PORT: Joi.number().default(587),
+  SMTP_SECURE: Joi.string().valid('true', 'false').default('false'),
+  SMTP_USER: Joi.string().allow('').default(''),
+  SMTP_PASS: Joi.string().allow('').default(''),
+  SMTP_FROM: Joi.string().allow('').default('Com-Fin <noreply@com-fin.local>'),
 });
