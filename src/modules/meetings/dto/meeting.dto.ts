@@ -67,9 +67,9 @@ export class AttendanceRecordDto {
   @IsUUID()
   membershipId!: string;
 
-  @ApiProperty({ enum: ['present', 'absent', 'excused'] })
-  @IsIn(['present', 'absent', 'excused'])
-  status!: 'present' | 'absent' | 'excused';
+  @ApiProperty({ enum: ['present', 'absent', 'late', 'excused'] })
+  @IsIn(['present', 'absent', 'late', 'excused'])
+  status!: 'present' | 'absent' | 'late' | 'excused';
 }
 
 export class RecordAttendanceDto {

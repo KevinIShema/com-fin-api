@@ -62,7 +62,7 @@ export class AttendanceResponseDto {
   @ApiProperty()
   memberFullName!: string;
 
-  @ApiProperty({ enum: ['present', 'absent', 'excused'] })
+  @ApiProperty({ enum: ['present', 'absent', 'late', 'excused'] })
   status!: string;
 
   @ApiProperty()

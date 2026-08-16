@@ -1,5 +1,5 @@
 export type MeetingStatus = 'scheduled' | 'completed' | 'cancelled';
-export type AttendanceStatus = 'present' | 'absent' | 'excused';
+export type AttendanceStatus = 'present' | 'absent' | 'late' | 'excused';
 
 export interface MeetingRecord {
   id: string;
