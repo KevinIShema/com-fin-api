@@ -5,7 +5,8 @@ export type NotificationCategory =
   | 'payment_confirmation'
   | 'contribution_reminder'
   | 'meeting_reminder'
-  | 'announcement';
+  | 'announcement'
+  | 'loan_overdue';
 
 export interface NotificationRecord {
   id: string;

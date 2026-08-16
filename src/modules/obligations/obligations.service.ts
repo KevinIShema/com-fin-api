@@ -1,12 +1,16 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { bigintToSafeNumber } from '../../common/money/bigint-number';
 import { AccountService } from '../ledger/account.service';
 import { LedgerService } from '../ledger/ledger.service';
 import { PolicyService } from '../policy/policy.service';
 import { MeetingRepository } from '../meetings/repositories/meeting.repository';
-import type { LoansModulePolicy } from '../policy/domain/policy.types';
+import { NotificationsService } from '../notifications/notifications.service';
+import type { LoanEnforcementAction, LoansModulePolicy } from '../policy/domain/policy.types';
 import type { CreateObligationInput, MemberObligationRecord } from './domain/obligation.types';
 import { ObligationRepository, type ListObligationsFilter } from './repositories/obligation.repository';
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const tierKeyOf = (tier: LoanEnforcementAction): string => `${tier.action}@${tier.afterDays}`;
 
 export interface CallerContext {
   userId: string;
@@ -31,12 +35,15 @@ export interface ObligationView {
 
 @Injectable()
 export class ObligationsService {
+  private readonly logger = new Logger(ObligationsService.name);
+
   constructor(
     private readonly repository: ObligationRepository,
     private readonly policyService: PolicyService,
     private readonly meetingRepository: MeetingRepository,
     private readonly accountService: AccountService,
     private readonly ledgerService: LedgerService,
+    private readonly notificationsService: NotificationsService,
   ) {}
 
   async list(orgId: string, caller: CallerContext, filter: Omit<ListObligationsFilter, 'membershipId'> & { membershipId?: string }) {
@@ -108,9 +115,106 @@ export class ObligationsService {
     return this.toView(updated);
   }
 
+  /**
+   * Loan installments get the org's configured grace period before flipping to
+   * overdue (policy.schedule.graceDays); every other obligation type (meeting
+   * fines, contribution penalties, late fees) has none — grace is a loans-only
+   * concept in the current policy model.
+   */
   async markOverdue(orgId: string): Promise<{ updated: number }> {
-    const updated = await this.repository.markOverdue(orgId, new Date());
-    return { updated };
+    const now = new Date();
+    const loansPolicy = await this.policyService.getLoansPolicy(orgId);
+    const graceCutoff = new Date(now.getTime() - loansPolicy.schedule.graceDays * MS_PER_DAY);
+    const [loanInstallmentsUpdated, othersUpdated] = await Promise.all([
+      this.repository.markOverdue(orgId, graceCutoff, 'loan_installment'),
+      this.repository.markOverdue(orgId, now, undefined, 'loan_installment'),
+    ]);
+    return { updated: loanInstallmentsUpdated + othersUpdated };
+  }
+
+  /** Days overdue on the member's oldest open loan installment, or 0 if none — used to gate new loan applications against the policy's block_new_loan tier. */
+  async getMaxLoanOverdueDays(orgId: string, membershipId: string): Promise<number> {
+    const dueDate = await this.repository.findOldestOpenLoanInstallmentDueDate(orgId, membershipId);
+    if (!dueDate) return 0;
+    return Math.max(0, Math.floor((Date.now() - dueDate.getTime()) / MS_PER_DAY));
+  }
+
+  /**
+   * The loan-overdue enforcement ladder for one org: for every open loan
+   * installment past its due date, fires each configured tier
+   * (notify_member / assess_late_fee) whose `afterDays` threshold has been
+   * reached and hasn't already fired for that installment.
+   * `block_new_loan` tiers are deliberately not acted on here — that's
+   * enforced live, at loan-application time, from the same overdue-days
+   * calculation (see LoanApplicationsService.create / getMaxLoanOverdueDays)
+   * rather than from any state this cron would need to write.
+   */
+  async runLoanOverdueEnforcementForOrg(orgId: string): Promise<{ notified: number; feesAssessed: number }> {
+    const now = new Date();
+    const [policy, installments] = await Promise.all([
+      this.policyService.getLoansPolicy(orgId),
+      this.repository.listOverdueLoanInstallments(orgId, now),
+    ]);
+
+    let notified = 0;
+    let feesAssessed = 0;
+
+    for (const installment of installments) {
+      if (!installment.dueDate) continue;
+      const daysOverdue = Math.floor((now.getTime() - installment.dueDate.getTime()) / MS_PER_DAY);
+      const firedTiers = Array.isArray(installment.policySnapshot?.firedTiers)
+        ? (installment.policySnapshot!.firedTiers as string[])
+        : [];
+
+      for (const tier of policy.enforcement.overdueActions) {
+        if (tier.action === 'block_new_loan') continue;
+        if (daysOverdue < tier.afterDays) continue;
+        const tierKey = tierKeyOf(tier);
+        if (firedTiers.includes(tierKey)) continue;
+
+        if (tier.action === 'notify_member') {
+          await this.notificationsService.deliver(
+            orgId,
+            installment.membershipId,
+            'loan_overdue',
+            'Loan repayment overdue',
+            installment.description
+              ? `${installment.description} is ${daysOverdue} day(s) overdue.`
+              : `A loan repayment is ${daysOverdue} day(s) overdue.`,
+          );
+          await this.repository.recordFiredTier(installment.id, tierKey);
+          notified += 1;
+        } else if (tier.action === 'assess_late_fee' && tier.amount) {
+          // Deliberately repository.create(), not this.assess(): assess()'s
+          // built-in dedup keys only on (sourceType, sourceId, obligationType)
+          // with no tier granularity, so a second later-tier fee on the same
+          // installment would collide with the first and silently vanish.
+          // firedTiers (checked above) is this method's own, tier-aware dedup.
+          await this.repository.create(orgId, {
+            membershipId: installment.membershipId,
+            obligationType: 'late_fee',
+            sourceType: 'loan_installment_tier',
+            sourceId: installment.id,
+            amount: tier.amount,
+            description: `Late fee — loan installment ${daysOverdue} day(s) overdue`,
+            policySnapshot: { tier, installmentId: installment.id },
+          });
+          await this.repository.recordFiredTier(installment.id, tierKey);
+          feesAssessed += 1;
+        }
+      }
+    }
+
+    if (notified > 0 || feesAssessed > 0) {
+      this.logger.log(`Loan overdue enforcement for org ${orgId}: ${notified} notified, ${feesAssessed} fee(s) assessed.`);
+    }
+    return { notified, feesAssessed };
+  }
+
+  /** Refreshes overdue statuses, then runs the enforcement ladder — the full unit of work for one org, shared by the daily cron and the manual "run now" endpoint. */
+  async runLoanOverdueEnforcement(orgId: string): Promise<{ notified: number; feesAssessed: number }> {
+    await this.markOverdue(orgId);
+    return this.runLoanOverdueEnforcementForOrg(orgId);
   }
 
   async assessMeetingFines(orgId: string, meetingId: string): Promise<number> {

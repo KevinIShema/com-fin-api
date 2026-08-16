@@ -49,3 +49,8 @@ export class ObligationListResponseDto {
 export class MarkOverdueResponseDto {
   @ApiProperty() updated!: number;
 }
+
+export class RunLoanEnforcementResponseDto {
+  @ApiProperty({ description: 'Overdue-loan notifications sent.' }) notified!: number;
+  @ApiProperty({ description: 'Late fees assessed.' }) feesAssessed!: number;
+}

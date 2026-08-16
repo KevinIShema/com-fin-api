@@ -27,6 +27,20 @@ export class MemberAlreadyHasOutstandingLoanError extends Error {
 }
 
 /**
+ * Thrown when the org's loans policy `enforcement.overdueActions` includes a
+ * `block_new_loan` tier and the caller has a loan installment overdue by at
+ * least that tier's `afterDays` — computed live from `MemberObligation.dueDate`
+ * at application time, not from any stored "blocked" flag (see
+ * LoanApplicationsService.create()).
+ */
+export class MemberBlockedFromNewLoansError extends Error {
+  constructor(afterDays: number) {
+    super(`This member has a loan installment more than ${afterDays} days overdue and is blocked from new loan applications until it is resolved.`);
+    this.name = 'MemberBlockedFromNewLoansError';
+  }
+}
+
+/**
  * Only a plain member can submit a loan application on their own behalf — the
  * membershipId is always taken from the caller's own tenant context, never a
  * request body (see LoanApplicationsService.create). Organisation staff

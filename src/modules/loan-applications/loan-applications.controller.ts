@@ -37,6 +37,7 @@ import {
   LoanApplicationNotFoundError,
   LoanApplicationNotPendingError,
   MemberAlreadyHasOutstandingLoanError,
+  MemberBlockedFromNewLoansError,
   StaffCannotSubmitLoanApplicationError,
 } from './domain/loan-application.errors';
 
@@ -158,6 +159,7 @@ export class LoanApplicationsController {
       if (err instanceof LoanApplicationNotPendingError) throw new ConflictException(err.message, { cause: err });
       if (err instanceof MemberAlreadyHasOutstandingLoanError) throw new ConflictException(err.message, { cause: err });
       if (err instanceof StaffCannotSubmitLoanApplicationError) throw new ForbiddenException(err.message, { cause: err });
+      if (err instanceof MemberBlockedFromNewLoansError) throw new ForbiddenException(err.message, { cause: err });
       throw err;
     }
   }

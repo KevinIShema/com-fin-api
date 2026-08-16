@@ -68,13 +68,70 @@ export class ObligationRepository {
     return { items: rows.map((row) => this.toRecord(row)), total };
   }
 
-  async markOverdue(orgId: string, before: Date): Promise<number> {
+  /** `onlyType`/`excludeType` let callers apply a different grace cutoff to loan installments than to every other obligation type — see ObligationsService.markOverdue(). */
+  async markOverdue(orgId: string, before: Date, onlyType?: string, excludeType?: string): Promise<number> {
     const tx = this.tenantContext.getClient();
     const result = await tx.memberObligation.updateMany({
-      where: { orgId, status: 'pending', dueDate: { lt: before } },
+      where: {
+        orgId,
+        status: 'pending',
+        dueDate: { lt: before },
+        ...(onlyType ? { obligationType: onlyType } : {}),
+        ...(excludeType ? { obligationType: { not: excludeType } } : {}),
+      },
       data: { status: 'overdue' },
     });
     return result.count;
+  }
+
+  /** The single oldest unpaid loan installment due date for a member — used to compute "days overdue" for both the block-new-loan check and enforcement-ladder tiers. */
+  async findOldestOpenLoanInstallmentDueDate(orgId: string, membershipId: string): Promise<Date | null> {
+    const tx = this.tenantContext.getClient();
+    const row = await tx.memberObligation.findFirst({
+      where: {
+        orgId,
+        membershipId,
+        obligationType: 'loan_installment',
+        status: { in: ['pending', 'overdue'] },
+        dueDate: { not: null },
+      },
+      orderBy: { dueDate: 'asc' },
+      select: { dueDate: true },
+    });
+    return row?.dueDate ?? null;
+  }
+
+  /** Every org's open loan installments past their due date — the enforcement cron's per-org input. */
+  async listOverdueLoanInstallments(orgId: string, now: Date): Promise<MemberObligationRecord[]> {
+    const tx = this.tenantContext.getClient();
+    const rows = await tx.memberObligation.findMany({
+      where: {
+        orgId,
+        obligationType: 'loan_installment',
+        status: { in: ['pending', 'overdue'] },
+        dueDate: { lt: now },
+      },
+    });
+    return rows.map((row) => this.toRecord(row));
+  }
+
+  /**
+   * Merges `tierKey` into `policySnapshot.firedTiers` (idempotency for the
+   * enforcement cron — a tier only ever fires once per obligation, however
+   * many times the cron runs). Read-modify-write is fine here: this only ever
+   * runs from the low-frequency, single-process daily cron, never concurrently
+   * with itself.
+   */
+  async recordFiredTier(id: string, tierKey: string): Promise<void> {
+    const tx = this.tenantContext.getClient();
+    const row = await tx.memberObligation.findUniqueOrThrow({ where: { id }, select: { policySnapshot: true } });
+    const snapshot = (row.policySnapshot as Record<string, unknown> | null) ?? {};
+    const firedTiers = Array.isArray(snapshot.firedTiers) ? (snapshot.firedTiers as string[]) : [];
+    if (firedTiers.includes(tierKey)) return;
+    await tx.memberObligation.update({
+      where: { id },
+      data: { policySnapshot: { ...snapshot, firedTiers: [...firedTiers, tierKey] } as Prisma.InputJsonValue },
+    });
   }
 
   async markPaid(_orgId: string, id: string, transactionId: string): Promise<MemberObligationRecord> {

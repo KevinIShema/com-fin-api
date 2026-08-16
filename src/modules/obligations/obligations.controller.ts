@@ -25,6 +25,7 @@ import {
   MarkOverdueResponseDto,
   ObligationListResponseDto,
   ObligationResponseDto,
+  RunLoanEnforcementResponseDto,
 } from './dto/obligation.dto';
 
 @ApiTags('obligations')
@@ -67,6 +68,22 @@ export class ObligationsController {
       throw new ForbiddenException('Members cannot run overdue marking.');
     }
     return this.service.markOverdue(orgId);
+  }
+
+  @Post('run-loan-enforcement')
+  @HttpCode(HttpStatus.OK)
+  @RequiresPermission('update', 'MemberObligation')
+  @Audited('obligation.run_loan_enforcement', 'MemberObligation')
+  @ApiOkResponse({ type: RunLoanEnforcementResponseDto })
+  async runLoanEnforcement(
+    @CurrentOrg() tenant: TenantRequestContext,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+  ): Promise<RunLoanEnforcementResponseDto> {
+    assertOrgMatch(orgId, tenant);
+    if (tenant.roleKey === 'member') {
+      throw new ForbiddenException('Members cannot run loan enforcement.');
+    }
+    return this.service.runLoanOverdueEnforcement(orgId);
   }
 
   @Get(':id')

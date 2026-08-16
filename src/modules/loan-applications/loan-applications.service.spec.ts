@@ -4,6 +4,9 @@ import { LoanApplicationRepository } from './repositories/loan-application.repos
 import { LoanApplicationCommentRepository } from './repositories/loan-application-comment.repository';
 import { AccountService } from '../ledger/account.service';
 import { LedgerService } from '../ledger/ledger.service';
+import { ObligationsService } from '../obligations/obligations.service';
+import { PolicyService } from '../policy/policy.service';
+import type { LoansModulePolicy } from '../policy/domain/policy.types';
 import {
   LoanApplicationNotFoundError,
   LoanApplicationNotPendingError,
@@ -13,11 +16,21 @@ import {
 import type { LoanApplicationRecord } from './domain/loan-application.types';
 import type { AccountRecord, PostedTransaction } from '../ledger/domain/ledger.types';
 
+const defaultLoansPolicy: LoansModulePolicy = {
+  profitModel: 'flat_total',
+  defaultInterestRate: 0.05,
+  defaultTermMonths: 12,
+  schedule: { frequency: 'monthly', graceDays: 7 },
+  enforcement: { collectionMode: 'assess_auto_collect_manual', overdueActions: [] },
+};
+
 describe('LoanApplicationsService', () => {
   let repository: MockProxy<LoanApplicationRepository>;
   let commentRepository: MockProxy<LoanApplicationCommentRepository>;
   let accountService: MockProxy<AccountService>;
   let ledgerService: MockProxy<LedgerService>;
+  let obligationsService: MockProxy<ObligationsService>;
+  let policyService: MockProxy<PolicyService>;
   let service: LoanApplicationsService;
 
   const orgId = 'org-1';
@@ -66,7 +79,19 @@ describe('LoanApplicationsService', () => {
     commentRepository = mock<LoanApplicationCommentRepository>();
     accountService = mock<AccountService>();
     ledgerService = mock<LedgerService>();
-    service = new LoanApplicationsService(repository, commentRepository, accountService, ledgerService);
+    obligationsService = mock<ObligationsService>();
+    policyService = mock<PolicyService>();
+    policyService.getLoansPolicy.mockResolvedValue(defaultLoansPolicy);
+    obligationsService.getMaxLoanOverdueDays.mockResolvedValue(0);
+    obligationsService.createLoanInstallments.mockResolvedValue(0);
+    service = new LoanApplicationsService(
+      repository,
+      commentRepository,
+      accountService,
+      ledgerService,
+      obligationsService,
+      policyService,
+    );
   });
 
   describe('create', () => {

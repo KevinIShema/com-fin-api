@@ -10,6 +10,7 @@ import {
   LoanApplicationNotFoundError,
   LoanApplicationNotPendingError,
   MemberAlreadyHasOutstandingLoanError,
+  MemberBlockedFromNewLoansError,
   StaffCannotSubmitLoanApplicationError,
 } from './domain/loan-application.errors';
 import type { LoanApplicationCommentRecord, LoanApplicationRecord } from './domain/loan-application.types';
@@ -91,6 +92,18 @@ export class LoanApplicationsService {
     if (caller.roleKey !== 'member') {
       throw new StaffCannotSubmitLoanApplicationError();
     }
+
+    // block_new_loan is computed live from overdue days rather than a stored
+    // flag — see MemberBlockedFromNewLoansError's doc comment.
+    const loansPolicy = await this.policyService.getLoansPolicy(orgId);
+    const blockTier = loansPolicy.enforcement.overdueActions.find((tier) => tier.action === 'block_new_loan');
+    if (blockTier) {
+      const overdueDays = await this.obligationsService.getMaxLoanOverdueDays(orgId, caller.membershipId);
+      if (overdueDays >= blockTier.afterDays) {
+        throw new MemberBlockedFromNewLoansError(blockTier.afterDays);
+      }
+    }
+
     const record = await this.repository.create({
       orgId,
       membershipId: caller.membershipId,
