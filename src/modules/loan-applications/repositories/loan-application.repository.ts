@@ -6,6 +6,11 @@ import type { LoanApplicationRecord } from '../domain/loan-application.types';
 export interface ListLoanApplicationsFilter {
   /** Set when the caller is a member — restricts the list to their own applications. */
   membershipId?: string;
+  status?: string;
+  /** Free-text search on the applicant's name or the loan purpose. */
+  q?: string;
+  appliedAfter?: string;
+  appliedBefore?: string;
   page: number;
   pageSize: number;
 }
@@ -25,7 +30,30 @@ export class LoanApplicationRepository {
 
   async list(orgId: string, filter: ListLoanApplicationsFilter): Promise<{ items: LoanApplicationRecord[]; total: number }> {
     const tx = this.tenantContext.getClient();
-    const where = { orgId, ...(filter.membershipId ? { membershipId: filter.membershipId } : {}) };
+    const where: Prisma.LoanApplicationWhereInput = {
+      orgId,
+      ...(filter.membershipId ? { membershipId: filter.membershipId } : {}),
+      ...(filter.status ? { status: filter.status } : {}),
+      ...(filter.q
+        ? {
+            OR: [
+              { purpose: { contains: filter.q, mode: 'insensitive' as const } },
+              { membership: { user: { fullName: { contains: filter.q, mode: 'insensitive' as const } } } },
+            ],
+          }
+        : {}),
+      ...(filter.appliedAfter || filter.appliedBefore
+        ? {
+            createdAt: {
+              ...(filter.appliedAfter ? { gte: new Date(filter.appliedAfter) } : {}),
+              // "on or before" a date-only string means through the end of that day.
+              ...(filter.appliedBefore
+                ? { lt: new Date(new Date(filter.appliedBefore).getTime() + 24 * 60 * 60 * 1000) }
+                : {}),
+            },
+          }
+        : {}),
+    };
     const [rows, total] = await Promise.all([
       tx.loanApplication.findMany({
         where,
