@@ -4,8 +4,14 @@ export class OrgDashboardSummaryResponseDto {
   @ApiProperty() totalMembers!: number;
   @ApiProperty() activeMembers!: number;
   @ApiProperty() newMembersThisMonth!: number;
+  @ApiProperty({ description: 'Net member count change vs. the start of this month.' })
+  memberGrowthPercent!: number;
   @ApiProperty({ description: 'Whole RWF.' }) savingsToday!: number;
+  @ApiProperty({ description: 'Distinct members with a verified contribution today.' })
+  savingsTodayContributorsCount!: number;
   @ApiProperty({ description: 'Whole RWF.' }) savingsThisMonth!: number;
+  @ApiProperty({ description: 'This month vs. last month over the same elapsed number of days.' })
+  savingsThisMonthTrendPercent!: number;
   @ApiProperty({ description: 'Whole RWF.' }) savingsTotal!: number;
   @ApiProperty() upcomingMeetingsCount!: number;
   @ApiPropertyOptional({ nullable: true }) nextMeetingAt!: string | null;
@@ -13,6 +19,7 @@ export class OrgDashboardSummaryResponseDto {
   @ApiProperty() pendingApprovalsCount!: number;
   @ApiProperty() pendingLoanApplicationsCount!: number;
   @ApiProperty() pendingLoanRepaymentsCount!: number;
+  @ApiProperty({ description: 'Loan installments due today.' }) repaymentsDueTodayCount!: number;
   @ApiProperty() openObligationsCount!: number;
   @ApiProperty() overdueObligationsCount!: number;
 }
