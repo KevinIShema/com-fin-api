@@ -134,11 +134,50 @@ export class ObligationRepository {
     });
   }
 
-  async markPaid(_orgId: string, id: string, transactionId: string): Promise<MemberObligationRecord> {
+  async markPaid(_orgId: string, id: string, transactionId: string, paidAmount: bigint): Promise<MemberObligationRecord> {
     const tx = this.tenantContext.getClient();
     const row = await tx.memberObligation.update({
       where: { id },
-      data: { status: 'paid', paidTransactionId: transactionId },
+      data: { status: 'paid', paidTransactionId: transactionId, paidAmount },
+    });
+    return this.toRecord(row);
+  }
+
+  /** Every open (pending/overdue) installment for one specific loan, oldest due date first — the waterfall order a repayment is applied in. */
+  async listOpenInstallmentsForLoan(
+    orgId: string,
+    membershipId: string,
+    loanApplicationId: string,
+  ): Promise<MemberObligationRecord[]> {
+    const tx = this.tenantContext.getClient();
+    const rows = await tx.memberObligation.findMany({
+      where: {
+        orgId,
+        membershipId,
+        obligationType: 'loan_installment',
+        sourceType: 'loan_application',
+        sourceId: loanApplicationId,
+        status: { in: ['pending', 'overdue'] },
+      },
+      orderBy: { dueDate: 'asc' },
+    });
+    return rows.map((row) => this.toRecord(row));
+  }
+
+  /**
+   * Adds `amount` to this obligation's paid-so-far total, flipping it to
+   * 'paid' once fully covered. Used for partial/waterfall payment
+   * application (ObligationsService.applyLoanRepayment) — separate from
+   * markPaid, which is the single-obligation "pay the whole thing now" path.
+   */
+  async applyPayment(id: string, amount: bigint): Promise<MemberObligationRecord> {
+    const tx = this.tenantContext.getClient();
+    const existing = await tx.memberObligation.findUniqueOrThrow({ where: { id } });
+    const paidAmount = existing.paidAmount + amount;
+    const status = paidAmount >= existing.amount ? 'paid' : existing.status;
+    const row = await tx.memberObligation.update({
+      where: { id },
+      data: { paidAmount, status },
     });
     return this.toRecord(row);
   }
@@ -176,6 +215,7 @@ export class ObligationRepository {
     sourceType: string;
     sourceId: string | null;
     amount: bigint;
+    paidAmount: bigint;
     dueDate: Date | null;
     status: string;
     description: string | null;
@@ -194,6 +234,7 @@ export class ObligationRepository {
       sourceType: row.sourceType,
       sourceId: row.sourceId,
       amount: row.amount,
+      paidAmount: row.paidAmount,
       dueDate: row.dueDate,
       status: row.status as MemberObligationRecord['status'],
       description: row.description,

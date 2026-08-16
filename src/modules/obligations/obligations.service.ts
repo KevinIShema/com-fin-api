@@ -26,6 +26,8 @@ export interface ObligationView {
   sourceType: string;
   sourceId: string | null;
   amount: number;
+  paidAmount: number;
+  remainingAmount: number;
   dueDate: string | null;
   status: string;
   description: string | null;
@@ -94,6 +96,11 @@ export class ObligationsService {
       throw new ConflictException('Waived obligations cannot be collected.');
     }
 
+    // Collecting pays off whatever's left, not the full original amount — a
+    // loan installment may already carry partial progress from a verified
+    // repayment (see ObligationsService.applyLoanRepayment).
+    const remaining = record.amount - record.paidAmount;
+
     const [savingsAccount, feeIncome] = await Promise.all([
       this.accountService.ensureMemberSavingsAccount(orgId, record.membershipId),
       this.accountService.ensureOrgLevelAccount(orgId, 'organisation_fee_income'),
@@ -106,12 +113,12 @@ export class ObligationsService {
       idempotencyKey,
       initiatedBy: caller.userId,
       legs: [
-        { accountId: savingsAccount.id, direction: 'debit', amount: record.amount },
-        { accountId: feeIncome.id, direction: 'credit', amount: record.amount },
+        { accountId: savingsAccount.id, direction: 'debit', amount: remaining },
+        { accountId: feeIncome.id, direction: 'credit', amount: remaining },
       ],
     });
 
-    const updated = await this.repository.markPaid(orgId, id, posted.id);
+    const updated = await this.repository.markPaid(orgId, id, posted.id, record.amount);
     return this.toView(updated);
   }
 
@@ -137,6 +144,33 @@ export class ObligationsService {
     const dueDate = await this.repository.findOldestOpenLoanInstallmentDueDate(orgId, membershipId);
     if (!dueDate) return 0;
     return Math.max(0, Math.floor((Date.now() - dueDate.getTime()) / MS_PER_DAY));
+  }
+
+  /**
+   * Applies a verified loan repayment against the member's installment
+   * schedule for that loan, oldest due date first (a "waterfall"). A
+   * repayment rarely matches an installment's amount exactly — this is what
+   * lets someone repay a 50,000 loan in irregular chunks (4,000 today, 5,000
+   * next week) and have each chunk show up as real progress on the schedule
+   * instead of the schedule staying stuck at "pending" until some payment
+   * happens to land on an exact installment amount.
+   */
+  async applyLoanRepayment(orgId: string, membershipId: string, loanApplicationId: string, amount: number): Promise<void> {
+    const installments = await this.repository.listOpenInstallmentsForLoan(orgId, membershipId, loanApplicationId);
+    let remaining = BigInt(amount);
+    for (const installment of installments) {
+      if (remaining <= 0n) break;
+      const outstanding = installment.amount - installment.paidAmount;
+      if (outstanding <= 0n) continue;
+      const toApply = remaining < outstanding ? remaining : outstanding;
+      await this.repository.applyPayment(installment.id, toApply);
+      remaining -= toApply;
+    }
+    // Any leftover (repayment exceeds every open installment, e.g. paying
+    // off the tail end of the loan) is intentionally not tracked further —
+    // the ledger's member_loan account balance remains the source of truth
+    // for total outstanding debt regardless of how it maps onto individual
+    // installments.
   }
 
   /**
@@ -292,8 +326,14 @@ export class ObligationsService {
       termMonths,
       policy,
     );
+    // Deliberately repository.create(), not this.assess(): every installment
+    // for this loan shares the same (sourceType, sourceId, obligationType) —
+    // they're only distinguished by amount/dueDate — so assess()'s dedup
+    // (keyed on exactly that triple) would treat installment 2 through N as
+    // duplicates of installment 1 and silently skip creating them. approve()
+    // only calls this once per successful approval, so no dedup is needed.
     for (const input of inputs) {
-      await this.assess(orgId, input);
+      await this.repository.create(orgId, input);
     }
     return inputs.length;
   }
@@ -328,6 +368,8 @@ export class ObligationsService {
       sourceType: record.sourceType,
       sourceId: record.sourceId,
       amount: bigintToSafeNumber(record.amount),
+      paidAmount: bigintToSafeNumber(record.paidAmount),
+      remainingAmount: bigintToSafeNumber(record.amount - record.paidAmount),
       dueDate: record.dueDate?.toISOString() ?? null,
       status: record.status,
       description: record.description,

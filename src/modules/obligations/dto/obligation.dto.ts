@@ -32,6 +32,8 @@ export class ObligationResponseDto {
   @ApiProperty() sourceType!: string;
   @ApiPropertyOptional({ nullable: true }) sourceId!: string | null;
   @ApiProperty({ description: 'Whole RWF.' }) amount!: number;
+  @ApiProperty({ description: 'Whole RWF, applied so far (via a verified loan repayment or a full collect()).' }) paidAmount!: number;
+  @ApiProperty({ description: 'Whole RWF. amount - paidAmount.' }) remainingAmount!: number;
   @ApiPropertyOptional({ nullable: true }) dueDate!: string | null;
   @ApiProperty() status!: string;
   @ApiPropertyOptional({ nullable: true }) description!: string | null;

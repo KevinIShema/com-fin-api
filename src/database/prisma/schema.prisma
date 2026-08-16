@@ -705,6 +705,7 @@ model MemberObligation {
   sourceType        String       @map("source_type")
   sourceId          String?      @map("source_id") @db.Uuid
   amount            BigInt
+  paidAmount        BigInt       @default(0) @map("paid_amount")
   dueDate           DateTime?    @map("due_date") @db.Timestamptz(6)
   status            String       @default("pending")
   description       String?

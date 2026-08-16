@@ -9,6 +9,7 @@ export interface MemberObligationRecord {
   sourceType: string;
   sourceId: string | null;
   amount: bigint;
+  paidAmount: bigint;
   dueDate: Date | null;
   status: ObligationStatus;
   description: string | null;

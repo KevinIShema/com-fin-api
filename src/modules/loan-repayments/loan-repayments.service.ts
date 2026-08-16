@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { AccountService } from '../ledger/account.service';
 import { LedgerService } from '../ledger/ledger.service';
 import { LoanApplicationRepository } from '../loan-applications/repositories/loan-application.repository';
+import { ObligationsService } from '../obligations/obligations.service';
 import { bigintToSafeNumber } from '../../common/money/bigint-number';
 import { LoanRepaymentRepository, type ListLoanRepaymentsFilter } from './repositories/loan-repayment.repository';
 import {
@@ -54,6 +55,7 @@ export class LoanRepaymentsService {
     private readonly loanApplicationRepository: LoanApplicationRepository,
     private readonly accountService: AccountService,
     private readonly ledgerService: LedgerService,
+    private readonly obligationsService: ObligationsService,
   ) {}
 
   async list(
@@ -152,6 +154,17 @@ export class LoanRepaymentsService {
     });
 
     const updated = await this.repository.markVerified(id, caller.userId, posted.id);
+
+    // Applies this payment against the schedule (oldest installment first) so
+    // it shows up as real progress rather than the schedule staying frozen —
+    // see ObligationsService.applyLoanRepayment's doc comment for why.
+    await this.obligationsService.applyLoanRepayment(
+      orgId,
+      repayment.membershipId,
+      repayment.loanApplicationId,
+      bigintToSafeNumber(repayment.amount),
+    );
+
     return this.toView(updated);
   }
 
