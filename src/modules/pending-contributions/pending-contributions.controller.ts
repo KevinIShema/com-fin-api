@@ -36,7 +36,11 @@ export class PendingContributionsController {
     assertOrgMatch(orgId, tenant);
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 20;
-    const { items, total } = await this.service.list(orgId, this.callerOf(tenant, user), { page, pageSize });
+    const { items, total } = await this.service.list(orgId, this.callerOf(tenant, user), {
+      page,
+      pageSize,
+      status: query.status,
+    });
     return { data: items, page, pageSize, total };
   }
 

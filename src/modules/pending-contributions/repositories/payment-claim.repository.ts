@@ -5,6 +5,7 @@ import type { PaymentClaimRecord } from '../domain/pending-contribution.types';
 export interface ListPaymentClaimsFilter {
   /** Set when the caller is a member — restricts the list to their own claims. */
   membershipId?: string;
+  status?: string;
   page: number;
   pageSize: number;
 }
@@ -27,7 +28,11 @@ export class PaymentClaimRepository {
 
   async list(orgId: string, filter: ListPaymentClaimsFilter): Promise<{ items: PaymentClaimRecord[]; total: number }> {
     const tx = this.tenantContext.getClient();
-    const where = { orgId, ...(filter.membershipId ? { membershipId: filter.membershipId } : {}) };
+    const where = {
+      orgId,
+      ...(filter.membershipId ? { membershipId: filter.membershipId } : {}),
+      ...(filter.status ? { status: filter.status } : {}),
+    };
     const [rows, total] = await Promise.all([
       tx.paymentClaim.findMany({
         where,
