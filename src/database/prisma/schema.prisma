@@ -25,6 +25,7 @@ model User {
   loginHistoryEntries      LoginHistory[]
   memberships              Membership[]
   invitesSent              MembershipInvite[]       @relation("InviteInvitedBy")
+  invitesReceived          MembershipInvite[]       @relation("InviteForUser")
   organisationModulesSet   OrganisationModule[]     @relation("ModuleEnabledBy")
   organisationStaff        OrganisationStaff?
   paymentClaimsReviewed    PaymentClaim[]           @relation("PaymentClaimReviewedBy")
@@ -48,6 +49,7 @@ model Organisation {
   currency                String                   @default("RWF")
   defaultLanguage         String                   @default("rw") @map("default_language")
   status                  String                   @default("pending")
+  termsAndConditions      String?                  @map("terms_and_conditions")
   createdAt               DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt               DateTime                 @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   accounts                Account[]
@@ -479,22 +481,27 @@ model MembershipInvite {
   id                    String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   orgId                 String       @map("org_id") @db.Uuid
   roleId                String       @map("role_id") @db.Uuid
+  userId                String?      @map("user_id") @db.Uuid
   contactEmail          String?      @map("contact_email") @db.Citext
   contactPhone          String?      @map("contact_phone")
   tokenHash             String       @unique @map("token_hash")
   status                String       @default("pending")
   invitedByUserId       String       @map("invited_by_user_id") @db.Uuid
   expiresAt             DateTime     @map("expires_at") @db.Timestamptz(6)
+  termsSnapshot         String?      @map("terms_snapshot")
+  agreedToTermsAt       DateTime?    @map("agreed_to_terms_at") @db.Timestamptz(6)
   acceptedAt            DateTime?    @map("accepted_at") @db.Timestamptz(6)
   resultingMembershipId String?      @map("resulting_membership_id") @db.Uuid
   createdAt             DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt             DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   invitedByUser         User         @relation("InviteInvitedBy", fields: [invitedByUserId], references: [id])
   org                   Organisation @relation(fields: [orgId], references: [id])
+  user                  User?        @relation("InviteForUser", fields: [userId], references: [id])
   resultingMembership   Membership?  @relation("InviteResultingMembership", fields: [resultingMembershipId], references: [id])
   role                  Role         @relation(fields: [roleId], references: [id])
 
   @@index([orgId, status])
+  @@index([userId, status])
   @@map("membership_invite")
 }
 

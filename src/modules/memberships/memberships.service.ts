@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import { randomBytes, createHash } from 'node:crypto';
 import { PlatformBypassPrismaService } from '../../common/prisma/platform-bypass-prisma.service';
 import { TenantContextService } from '../../common/tenancy/tenant-context.service';
 import { PasswordService } from '../auth/password.service';
@@ -11,12 +12,71 @@ import {
   MemberIdentifierAlreadyInUseError,
   MemberIdentifierNotFoundError,
   MembershipAlreadyExistsError,
+  MembershipInviteAlreadyPendingError,
+  MembershipInviteExpiredError,
+  MembershipInviteNotFoundError,
   MembershipNotFoundError,
   StaffAlreadyAssignedElsewhereError,
   StaffEmailRequiredError,
+  TermsNotAgreedError,
 } from './domain/membership.errors';
 import { isStaffRoleKey } from './domain/membership.types';
 import type { MemberProfileRecord, MembershipStatus, MembershipSummaryRecord } from './domain/membership.types';
+
+/** How long a member invite stays open before it must be re-sent. */
+const INVITE_EXPIRY_MS = 14 * 24 * 60 * 60 * 1000;
+
+export interface MembershipInviteRecord {
+  id: string;
+  orgId: string;
+  orgName: string;
+  roleId: string;
+  roleKey: string;
+  userId: string | null;
+  inviteeFullName: string | null;
+  contactEmail: string | null;
+  contactPhone: string | null;
+  status: string;
+  invitedByUserId: string;
+  expiresAt: Date;
+  termsSnapshot: string | null;
+  agreedToTermsAt: Date | null;
+  acceptedAt: Date | null;
+  resultingMembershipId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const MEMBERSHIP_INVITE_INCLUDE = {
+  org: { select: { name: true } },
+  role: { select: { key: true } },
+  user: { select: { fullName: true } },
+} as const;
+
+type MembershipInviteRow = Prisma.MembershipInviteGetPayload<{ include: typeof MEMBERSHIP_INVITE_INCLUDE }>;
+
+function toInviteRecord(row: MembershipInviteRow): MembershipInviteRecord {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    orgName: row.org.name,
+    roleId: row.roleId,
+    roleKey: row.role.key,
+    userId: row.userId,
+    inviteeFullName: row.user?.fullName ?? null,
+    contactEmail: row.contactEmail,
+    contactPhone: row.contactPhone,
+    status: row.status,
+    invitedByUserId: row.invitedByUserId,
+    expiresAt: row.expiresAt,
+    termsSnapshot: row.termsSnapshot,
+    agreedToTermsAt: row.agreedToTermsAt,
+    acceptedAt: row.acceptedAt,
+    resultingMembershipId: row.resultingMembershipId,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
 
 export interface ListMembersFilter {
   status?: MembershipStatus;
@@ -189,7 +249,19 @@ export class MembershipsService {
     return { membership, temporaryPassword: input.initialPassword ? undefined : temporaryPassword };
   }
 
-  async invite(orgId: string, identifier: string, roleKey: string): Promise<MembershipSummaryRecord> {
+  /**
+   * Staff invites (org_admin/treasurer/secretary) still create the
+   * OrganisationStaff row immediately — same as before. Member invites now
+   * create a *pending* MembershipInvite instead: the invited person reviews
+   * it (and the org's terms, if set) and accepts/declines from com-fin-app —
+   * see acceptInvite()/declineInvite() below.
+   */
+  async invite(
+    orgId: string,
+    identifier: string,
+    roleKey: string,
+    invitedByUserId: string,
+  ): Promise<MembershipSummaryRecord | MembershipInviteRecord> {
     const tx = this.tenantContext.getClient();
     const staff = isStaffRoleKey(roleKey);
     const role = await this.resolveRole(tx, roleKey);
@@ -224,10 +296,112 @@ export class MembershipsService {
     if (existingMembership && existingMembership.status === 'active') {
       throw new MembershipAlreadyExistsError();
     }
-    if (existingMembership) {
-      return this.membershipRepository.reactivateOrCreate(tx, orgId, user.id, role.id);
+    const existingInvite = await tx.membershipInvite.findFirst({ where: { orgId, userId: user.id, status: 'pending' } });
+    if (existingInvite) {
+      throw new MembershipInviteAlreadyPendingError();
     }
-    return this.membershipRepository.create(tx, orgId, user.id, role.id);
+
+    const organisation = await tx.organisation.findUniqueOrThrow({ where: { id: orgId } });
+    const tokenHash = createHash('sha256').update(randomBytes(32)).digest('hex');
+    const invite = await tx.membershipInvite.create({
+      data: {
+        orgId,
+        roleId: role.id,
+        userId: user.id,
+        contactEmail: user.email,
+        contactPhone: user.email ? null : user.phone,
+        tokenHash,
+        status: 'pending',
+        invitedByUserId,
+        expiresAt: new Date(Date.now() + INVITE_EXPIRY_MS),
+        termsSnapshot: organisation.termsAndConditions,
+      },
+      include: MEMBERSHIP_INVITE_INCLUDE,
+    });
+    return toInviteRecord(invite);
+  }
+
+  /** Invites this org has sent (any status) — admin-facing visibility into the accept/decline flow. */
+  async listInvites(orgId: string): Promise<MembershipInviteRecord[]> {
+    const tx = this.tenantContext.getClient();
+    const rows = await tx.membershipInvite.findMany({
+      where: { orgId },
+      include: MEMBERSHIP_INVITE_INCLUDE,
+      orderBy: { createdAt: 'desc' },
+    });
+    return rows.map(toInviteRecord);
+  }
+
+  /** Pending invites addressed to this user, across every org — the com-fin-app "pending approval" list. */
+  async listPendingInvitesForUser(userId: string): Promise<MembershipInviteRecord[]> {
+    const rows = await this.tenantContext.withUserScope(userId, (tx) =>
+      tx.membershipInvite.findMany({
+        where: { userId, status: 'pending' },
+        include: MEMBERSHIP_INVITE_INCLUDE,
+        orderBy: { createdAt: 'desc' },
+      }),
+    );
+    const live = rows.filter((row) => row.expiresAt >= new Date());
+    const expired = rows.filter((row) => row.expiresAt < new Date());
+    if (expired.length > 0) {
+      // Lazily settle stale invites the next time they'd otherwise be shown,
+      // rather than running a separate expiry sweep job for this domain's scale.
+      await this.tenantContext.withUserScope(userId, (tx) =>
+        tx.membershipInvite.updateMany({ where: { id: { in: expired.map((row) => row.id) } }, data: { status: 'expired' } }),
+      );
+    }
+    return live.map(toInviteRecord);
+  }
+
+  async acceptInvite(userId: string, inviteId: string, agreedToTerms: boolean): Promise<MembershipSummaryRecord> {
+    const invite = await this.tenantContext.withUserScope(userId, (tx) =>
+      tx.membershipInvite.findFirst({ where: { id: inviteId, userId, status: 'pending' } }),
+    );
+    if (!invite) {
+      throw new MembershipInviteNotFoundError();
+    }
+    if (invite.expiresAt < new Date()) {
+      await this.tenantContext.withUserScope(userId, (tx) =>
+        tx.membershipInvite.update({ where: { id: inviteId }, data: { status: 'expired' } }),
+      );
+      throw new MembershipInviteExpiredError();
+    }
+    if (invite.termsSnapshot && !agreedToTerms) {
+      throw new TermsNotAgreedError();
+    }
+
+    return this.tenantContext.withOrgScope(invite.orgId, async (tx) => {
+      const existingMembership = await this.membershipRepository.findByOrgAndUser(tx, invite.orgId, userId);
+      if (existingMembership && existingMembership.status === 'active') {
+        throw new MembershipAlreadyExistsError();
+      }
+      const membership = existingMembership
+        ? await this.membershipRepository.reactivateOrCreate(tx, invite.orgId, userId, invite.roleId)
+        : await this.membershipRepository.create(tx, invite.orgId, userId, invite.roleId);
+
+      await tx.membershipInvite.update({
+        where: { id: inviteId },
+        data: {
+          status: 'accepted',
+          acceptedAt: new Date(),
+          agreedToTermsAt: invite.termsSnapshot ? new Date() : null,
+          resultingMembershipId: membership.id,
+        },
+      });
+      return membership;
+    });
+  }
+
+  async declineInvite(userId: string, inviteId: string): Promise<void> {
+    const invite = await this.tenantContext.withUserScope(userId, (tx) =>
+      tx.membershipInvite.findFirst({ where: { id: inviteId, userId, status: 'pending' } }),
+    );
+    if (!invite) {
+      throw new MembershipInviteNotFoundError();
+    }
+    await this.tenantContext.withOrgScope(invite.orgId, (tx) =>
+      tx.membershipInvite.update({ where: { id: inviteId }, data: { status: 'declined' } }),
+    );
   }
 
   async setStatus(orgId: string, id: string, status: MembershipStatus): Promise<MembershipSummaryRecord> {

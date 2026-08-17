@@ -85,7 +85,7 @@ export class OrganisationRepository {
 
   async update(
     orgId: string,
-    input: Partial<{ name: string; district: string; defaultLanguage: string }>,
+    input: Partial<{ name: string; district: string; defaultLanguage: string; termsAndConditions: string }>,
   ): Promise<OrganisationRecord> {
     const row = await this.prisma.organisation.update({ where: { id: orgId }, data: input });
     return this.toRecord(row);
@@ -104,6 +104,7 @@ export class OrganisationRepository {
     currency: string;
     defaultLanguage: string;
     status: string;
+    termsAndConditions: string | null;
     createdAt: Date;
     updatedAt: Date;
   }): OrganisationRecord {
@@ -115,6 +116,7 @@ export class OrganisationRepository {
       currency: row.currency,
       defaultLanguage: row.defaultLanguage,
       status: row.status as OrganisationStatus,
+      termsAndConditions: row.termsAndConditions,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     };

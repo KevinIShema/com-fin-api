@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { LedgerModule } from '../ledger/ledger.module';
+import { MembershipsModule } from '../memberships/memberships.module';
 import { OrganisationsModule } from '../organisations/organisations.module';
 import { ContributionSchedulesModule } from '../contribution-schedules/contribution-schedules.module';
 import { PendingContributionsModule } from '../pending-contributions/pending-contributions.module';
@@ -15,6 +16,7 @@ import {
   MemberSavingsController,
 } from './member-portal.controller';
 import { MemberAuthController } from './member-auth.controller';
+import { MemberInvitesController } from './member-invites.controller';
 import { MemberMembershipsService } from './member-memberships.service';
 import { MemberSavingsService } from './member-savings.service';
 import { MemberDashboardService } from './member-dashboard.service';
@@ -25,6 +27,7 @@ import { MemberLoansService } from './member-loans.service';
 @Module({
   imports: [
     LedgerModule,
+    MembershipsModule,
     OrganisationsModule,
     ContributionSchedulesModule,
     PendingContributionsModule,
@@ -36,6 +39,7 @@ import { MemberLoansService } from './member-loans.service';
   ],
   controllers: [
     MemberAuthController,
+    MemberInvitesController,
     MemberDashboardController,
     MemberSavingsController,
     MemberAttendanceController,
