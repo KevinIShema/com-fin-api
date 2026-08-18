@@ -49,3 +49,31 @@ export class StaffEmailRequiredError extends Error {
     this.name = 'StaffEmailRequiredError';
   }
 }
+
+export class MembershipInviteAlreadyPendingError extends Error {
+  constructor() {
+    super('This person already has a pending invite to this organisation.');
+    this.name = 'MembershipInviteAlreadyPendingError';
+  }
+}
+
+export class MembershipInviteNotFoundError extends Error {
+  constructor() {
+    super('Invite not found.');
+    this.name = 'MembershipInviteNotFoundError';
+  }
+}
+
+export class MembershipInviteExpiredError extends Error {
+  constructor() {
+    super('This invite has expired — ask the organisation to send a new one.');
+    this.name = 'MembershipInviteExpiredError';
+  }
+}
+
+export class TermsNotAgreedError extends Error {
+  constructor() {
+    super('You must agree to the terms and conditions to accept this invite.');
+    this.name = 'TermsNotAgreedError';
+  }
+}

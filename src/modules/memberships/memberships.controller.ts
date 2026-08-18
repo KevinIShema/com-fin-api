@@ -1,10 +1,11 @@
 import { BadRequestException, Body, ConflictException, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiCreatedResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { CurrentOrg } from '../../common/tenancy/decorators/current-org.decorator';
+import { CurrentUser } from '../../common/auth/decorators/current-user.decorator';
 import { RequiresPermission } from '../../common/rbac/decorators/requires-permission.decorator';
 import { Audited } from '../../common/audit/decorators/audited.decorator';
 import { assertOrgMatch } from '../../common/tenancy/assert-org-match';
-import type { TenantRequestContext } from '../../common/auth/jwt-payload.interface';
+import type { AuthenticatedUser, TenantRequestContext } from '../../common/auth/jwt-payload.interface';
 import { MembershipsService } from './memberships.service';
 import { ListMembershipsQueryDto } from './dto/list-memberships.query.dto';
 import { RegisterMemberDto } from './dto/register-member.dto';
@@ -12,12 +13,18 @@ import { InviteMemberDto } from './dto/invite-member.dto';
 import { SuspendMemberDto } from './dto/suspend-member.dto';
 import { TransferMemberDto } from './dto/transfer-member.dto';
 import { UpdateMembershipDto } from './dto/update-membership.dto';
-import { MemberProfileResponseDto, MembershipListResponseDto, MembershipSummaryResponseDto } from './dto/membership.response.dto';
+import {
+  MemberProfileResponseDto,
+  MembershipInviteResponseDto,
+  MembershipListResponseDto,
+  MembershipSummaryResponseDto,
+} from './dto/membership.response.dto';
 import {
   InvalidRoleKeyError,
   MemberIdentifierAlreadyInUseError,
   MemberIdentifierNotFoundError,
   MembershipAlreadyExistsError,
+  MembershipInviteAlreadyPendingError,
   MembershipNotFoundError,
   StaffAlreadyAssignedElsewhereError,
   StaffEmailRequiredError,
@@ -49,6 +56,22 @@ export class MembershipsController {
       pageSize,
     });
     return { data: items, page, pageSize, total };
+  }
+
+  /**
+   * Invites this org has sent, any status — lets an admin see whether a member
+   * invite is still pending, was accepted, or declined. Must stay declared
+   * before `:membershipId` below, or that wildcard route would swallow it.
+   */
+  @Get('invites')
+  @RequiresPermission('read', 'MembershipInvite')
+  @ApiOkResponse({ type: [MembershipInviteResponseDto] })
+  async listInvites(
+    @CurrentOrg() tenant: TenantRequestContext,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+  ): Promise<MembershipInviteResponseDto[]> {
+    assertOrgMatch(orgId, tenant);
+    return this.membershipsService.listInvites(orgId);
   }
 
   @Get(':membershipId')
@@ -107,21 +130,29 @@ export class MembershipsController {
     }
   }
 
+  /**
+   * For staff roles this still creates the OrganisationStaff row immediately.
+   * For 'member', this now creates a *pending* invite — the response is a
+   * MembershipInviteResponseDto, not a MembershipSummaryResponseDto, until
+   * the invitee accepts it from com-fin-app (see MemberInvitesController).
+   */
   @Post('invite')
   @RequiresPermission('create', 'Membership')
   @Audited('membership.invite', 'Membership')
-  @ApiCreatedResponse({ type: MembershipSummaryResponseDto })
+  @ApiCreatedResponse({ description: 'A MembershipSummaryResponseDto for staff roles, or a MembershipInviteResponseDto (pending) for the member role.' })
   async invite(
     @CurrentOrg() tenant: TenantRequestContext,
+    @CurrentUser() user: AuthenticatedUser,
     @Param('orgId', ParseUUIDPipe) orgId: string,
     @Body() dto: InviteMemberDto,
-  ): Promise<MembershipSummaryResponseDto> {
+  ): Promise<MembershipSummaryResponseDto | MembershipInviteResponseDto> {
     assertOrgMatch(orgId, tenant);
     try {
-      return await this.membershipsService.invite(orgId, dto.identifier, dto.roleKey);
+      return await this.membershipsService.invite(orgId, dto.identifier, dto.roleKey, user.id);
     } catch (err) {
       if (err instanceof MemberIdentifierNotFoundError) throw new NotFoundException(err.message, { cause: err });
       if (err instanceof MembershipAlreadyExistsError) throw new ConflictException(err.message, { cause: err });
+      if (err instanceof MembershipInviteAlreadyPendingError) throw new ConflictException(err.message, { cause: err });
       if (err instanceof InvalidRoleKeyError) throw new ConflictException(err.message, { cause: err });
       if (err instanceof StaffEmailRequiredError) throw new ConflictException(err.message, { cause: err });
       if (err instanceof StaffAlreadyAssignedElsewhereError) throw new ConflictException(err.message, { cause: err });

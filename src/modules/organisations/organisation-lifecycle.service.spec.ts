@@ -18,6 +18,7 @@ describe('OrganisationLifecycleService', () => {
     currency: 'RWF',
     defaultLanguage: 'rw',
     status,
+    termsAndConditions: null,
     createdAt: new Date(),
     updatedAt: new Date(),
   });

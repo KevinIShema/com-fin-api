@@ -56,6 +56,47 @@ export class MembershipSummaryResponseDto {
   temporaryPassword?: string;
 }
 
+export class MembershipInviteResponseDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ format: 'uuid' })
+  orgId!: string;
+
+  @ApiProperty()
+  orgName!: string;
+
+  @ApiProperty({ enum: ['org_admin', 'treasurer', 'secretary', 'member'] })
+  roleKey!: string;
+
+  @ApiProperty({ nullable: true })
+  inviteeFullName!: string | null;
+
+  @ApiProperty({ nullable: true })
+  contactEmail!: string | null;
+
+  @ApiProperty({ nullable: true })
+  contactPhone!: string | null;
+
+  @ApiProperty({ enum: ['pending', 'accepted', 'expired', 'revoked', 'declined'] })
+  status!: string;
+
+  @ApiProperty()
+  expiresAt!: Date;
+
+  @ApiProperty({ nullable: true, description: "The organisation's terms & conditions text as it stood when this invite was sent." })
+  termsSnapshot!: string | null;
+
+  @ApiProperty({ nullable: true })
+  agreedToTermsAt!: Date | null;
+
+  @ApiProperty({ nullable: true })
+  acceptedAt!: Date | null;
+
+  @ApiProperty()
+  createdAt!: Date;
+}
+
 export class MembershipListResponseDto {
   @ApiProperty({ type: [MembershipSummaryResponseDto] })
   data!: MembershipSummaryResponseDto[];

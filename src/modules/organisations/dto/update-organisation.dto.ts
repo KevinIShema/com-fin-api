@@ -16,4 +16,9 @@ export class UpdateOrganisationDto {
   @IsOptional()
   @IsIn(['en', 'rw'])
   defaultLanguage?: string;
+
+  @ApiPropertyOptional({ description: 'Shown to an invited member before they can accept an invite to this organisation.' })
+  @IsOptional()
+  @IsString()
+  termsAndConditions?: string;
 }

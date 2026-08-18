@@ -8,6 +8,7 @@ export interface OrganisationRecord {
   currency: string;
   defaultLanguage: string;
   status: OrganisationStatus;
+  termsAndConditions: string | null;
   createdAt: Date;
   updatedAt: Date;
 }

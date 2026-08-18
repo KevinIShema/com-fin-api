@@ -22,6 +22,9 @@ export class OrganisationResponseDto {
   @ApiProperty({ enum: ['pending', 'active', 'suspended', 'archived'] })
   status!: string;
 
+  @ApiProperty({ nullable: true, description: 'Shown to an invited member before they can accept an invite to this organisation.' })
+  termsAndConditions!: string | null;
+
   @ApiProperty()
   createdAt!: Date;
 

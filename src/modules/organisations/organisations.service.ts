@@ -61,7 +61,10 @@ export class OrganisationsService {
     return org;
   }
 
-  update(orgId: string, input: Partial<{ name: string; district: string; defaultLanguage: string }>): Promise<OrganisationRecord> {
+  update(
+    orgId: string,
+    input: Partial<{ name: string; district: string; defaultLanguage: string; termsAndConditions: string }>,
+  ): Promise<OrganisationRecord> {
     return this.organisationRepository.update(orgId, input);
   }
 
