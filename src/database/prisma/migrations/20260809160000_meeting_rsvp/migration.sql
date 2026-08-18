@@ -1,3 +1,9 @@
+-- FK validation below reads through `meeting`'s RLS policy (RLS FORCE'd),
+-- which needs app.current_org_id set for the duration of this migration —
+-- see the same preamble on every other migration that adds an FK onto an
+-- already-RLS-forced table.
+SELECT set_config('app.current_org_id', gen_random_uuid()::text, true);
+
 CREATE TABLE "meeting_rsvp" (
     "id" UUID NOT NULL DEFAULT gen_random_uuid(),
     "org_id" UUID NOT NULL,

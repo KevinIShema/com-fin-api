@@ -18,6 +18,9 @@ import { RotationModule } from './modules/rotation/rotation.module';
 import { MemberPortalModule } from './modules/member-portal/member-portal.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { OrgDashboardModule } from './modules/org-dashboard/org-dashboard.module';
+import { ObligationsModule } from './modules/obligations/obligations.module';
+import { PolicyModule } from './modules/policy/policy.module';
+import { LoanRepaymentsModule } from './modules/loan-repayments/loan-repayments.module';
 
 /**
  * Metadata-only checks (no Nest app bootstrap, no DB) — this just proves the
@@ -47,6 +50,9 @@ describe('V1Module', () => {
       MemberPortalModule,
       NotificationsModule,
       OrgDashboardModule,
+      ObligationsModule,
+      PolicyModule,
+      LoanRepaymentsModule,
     ];
 
     expect(new Set(v1Imports).size).toBe(v1Imports.length);
