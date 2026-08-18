@@ -1,3 +1,9 @@
+-- FK validation below reads through `membership_invite`'s RLS policy (RLS
+-- FORCE'd), which needs app.current_org_id set for the duration of this
+-- migration — see the same preamble on every other migration that adds an
+-- FK onto an already-RLS-forced table.
+SELECT set_config('app.current_org_id', gen_random_uuid()::text, true);
+
 -- Terms & conditions text an org admin sets, shown to invited members before they accept.
 ALTER TABLE "organisation" ADD COLUMN "terms_and_conditions" TEXT;
 
