@@ -91,10 +91,44 @@ export class LoanCreditSummaryResponseDto {
   rejectedContributionsCount!: number;
 }
 
+/**
+ * Soft-warning-only — like LoanCreditSummaryResponseDto, never an automated
+ * approve/reject gate. `passed: false` just means staff (or, via the member
+ * eligibility endpoint, the applicant) should see this signal; it never
+ * blocks submission or a decision.
+ */
+export class LoanEligibilitySignalResponseDto {
+  @ApiProperty({ enum: ['min_savings_balance', 'min_membership_duration', 'max_loan_multiple_of_savings', 'no_overdue_installment'] })
+  type!: string;
+
+  @ApiProperty()
+  passed!: boolean;
+
+  @ApiPropertyOptional() minBalance?: number;
+  @ApiPropertyOptional() currentBalance?: number;
+  @ApiPropertyOptional() minDays?: number;
+  @ApiPropertyOptional() currentDays?: number;
+  @ApiPropertyOptional() multiple?: number;
+  @ApiPropertyOptional() maxRecommendedAmount?: number;
+  @ApiPropertyOptional() overdueDays?: number;
+  @ApiPropertyOptional() blockAfterDays?: number;
+}
+
+export class LoanEligibilityResponseDto {
+  @ApiProperty({ type: [LoanEligibilitySignalResponseDto] })
+  signals!: LoanEligibilitySignalResponseDto[];
+
+  @ApiPropertyOptional({ nullable: true, description: 'From the max_loan_multiple_of_savings rule, if configured.' })
+  maxRecommendedAmount!: number | null;
+}
+
 export class LoanApplicationDetailResponseDto extends LoanApplicationSummaryResponseDto {
   @ApiProperty({ type: [LoanApplicationCommentResponseDto] })
   comments!: LoanApplicationCommentResponseDto[];
 
   @ApiProperty({ type: LoanCreditSummaryResponseDto })
   creditSummary!: LoanCreditSummaryResponseDto;
+
+  @ApiProperty({ type: LoanEligibilityResponseDto })
+  eligibility!: LoanEligibilityResponseDto;
 }

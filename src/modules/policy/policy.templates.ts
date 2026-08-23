@@ -26,6 +26,13 @@ export const DEFAULT_LOANS_POLICY: LoansModulePolicy = {
       { afterDays: 30, action: 'block_new_loan' },
     ],
   },
+  eligibility: {
+    rules: [
+      { type: 'min_membership_duration', minDays: 90 },
+      { type: 'min_savings_balance', minBalance: 5000 },
+      { type: 'max_loan_multiple_of_savings', multiple: 3 },
+    ],
+  },
 };
 
 export const POLICY_TEMPLATES_BY_GROUP_TYPE: Record<string, Record<string, unknown>> = {

@@ -53,6 +53,31 @@ export interface LoanApplicationDetailView extends LoanApplicationView {
     verifiedContributionsCount: number;
     rejectedContributionsCount: number;
   };
+  eligibility: LoanEligibilityView;
+}
+
+export type EligibilitySignalType =
+  | 'min_savings_balance'
+  | 'min_membership_duration'
+  | 'max_loan_multiple_of_savings'
+  | 'no_overdue_installment';
+
+export interface EligibilitySignal {
+  type: EligibilitySignalType;
+  passed: boolean;
+  minBalance?: number;
+  currentBalance?: number;
+  minDays?: number;
+  currentDays?: number;
+  multiple?: number;
+  maxRecommendedAmount?: number;
+  overdueDays?: number;
+  blockAfterDays?: number;
+}
+
+export interface LoanEligibilityView {
+  signals: EligibilitySignal[];
+  maxRecommendedAmount: number | null;
 }
 
 @Injectable()
@@ -80,11 +105,70 @@ export class LoanApplicationsService {
 
   async get(orgId: string, caller: CallerContext, id: string): Promise<LoanApplicationDetailView> {
     const record = await this.findOwnedOrThrow(orgId, caller, id);
-    const [comments, creditSummary] = await Promise.all([
+    const [comments, creditSummary, eligibility] = await Promise.all([
       this.commentRepository.listForApplication(orgId, id),
       this.buildCreditSummary(orgId, record.membershipId),
+      this.getEligibility(orgId, record.membershipId),
     ]);
-    return { ...this.toView(record), comments: comments.map(this.toCommentView), creditSummary };
+    return { ...this.toView(record), comments: comments.map(this.toCommentView), creditSummary, eligibility };
+  }
+
+  /**
+   * Soft-warning-only eligibility signals — never a create() gate (per the
+   * user's explicit direction, same philosophy as buildCreditSummary). Used
+   * both for the member's pre-submission preview and the staff detail view.
+   */
+  async getEligibility(orgId: string, membershipId: string): Promise<LoanEligibilityView> {
+    const [loansPolicy, savingsAccount, joinedAt, overdueDays] = await Promise.all([
+      this.policyService.getLoansPolicy(orgId),
+      this.accountService.ensureMemberSavingsAccount(orgId, membershipId),
+      this.repository.findMembershipJoinedAt(membershipId),
+      this.obligationsService.getMaxLoanOverdueDays(orgId, membershipId),
+    ]);
+    const savingsBalance = bigintToSafeNumber(await this.accountService.getBalance(orgId, savingsAccount.id));
+    const memberSinceDays = joinedAt ? Math.floor((Date.now() - joinedAt.getTime()) / (24 * 60 * 60 * 1000)) : 0;
+
+    const signals: EligibilitySignal[] = [];
+    let maxRecommendedAmount: number | null = null;
+
+    for (const rule of loansPolicy.eligibility.rules) {
+      if (rule.type === 'min_savings_balance') {
+        signals.push({
+          type: rule.type,
+          passed: savingsBalance >= rule.minBalance,
+          minBalance: rule.minBalance,
+          currentBalance: savingsBalance,
+        });
+      } else if (rule.type === 'min_membership_duration') {
+        signals.push({
+          type: rule.type,
+          passed: memberSinceDays >= rule.minDays,
+          minDays: rule.minDays,
+          currentDays: memberSinceDays,
+        });
+      } else if (rule.type === 'max_loan_multiple_of_savings') {
+        maxRecommendedAmount = savingsBalance * rule.multiple;
+        signals.push({
+          type: rule.type,
+          passed: true,
+          multiple: rule.multiple,
+          currentBalance: savingsBalance,
+          maxRecommendedAmount,
+        });
+      }
+    }
+
+    const blockTier = loansPolicy.enforcement.overdueActions.find((tier) => tier.action === 'block_new_loan');
+    if (blockTier) {
+      signals.push({
+        type: 'no_overdue_installment',
+        passed: overdueDays < blockTier.afterDays,
+        overdueDays,
+        blockAfterDays: blockTier.afterDays,
+      });
+    }
+
+    return { signals, maxRecommendedAmount };
   }
 
   /** Only a plain member can submit — see StaffCannotSubmitLoanApplicationError's doc comment. */

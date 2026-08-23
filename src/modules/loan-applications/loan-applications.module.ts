@@ -11,6 +11,6 @@ import { LoanApplicationCommentRepository } from './repositories/loan-applicatio
   imports: [LedgerModule, ObligationsModule, PolicyModule],
   controllers: [LoanApplicationsController],
   providers: [LoanApplicationsService, LoanApplicationRepository, LoanApplicationCommentRepository],
-  exports: [LoanApplicationRepository],
+  exports: [LoanApplicationRepository, LoanApplicationsService],
 })
 export class LoanApplicationsModule {}

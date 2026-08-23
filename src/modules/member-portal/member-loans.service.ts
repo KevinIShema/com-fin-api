@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { bigintToSafeNumber } from '../../common/money/bigint-number';
 import { AccountService } from '../ledger/account.service';
 import { LoanApplicationRepository } from '../loan-applications/repositories/loan-application.repository';
+import { LoanApplicationsService, type LoanEligibilityView } from '../loan-applications/loan-applications.service';
 import { ObligationRepository } from '../obligations/repositories/obligation.repository';
 import type { ObligationView } from '../obligations/obligations.service';
 import { ObligationsService } from '../obligations/obligations.service';
@@ -9,6 +10,8 @@ import { ObligationsService } from '../obligations/obligations.service';
 export interface MemberLoanSummaryView {
   hasActiveLoan: boolean;
   loanApplicationId: string | null;
+  /** The member's most recent application still awaiting a staff decision, if any. Distinct from loanApplicationId (which only ever names an approved/active loan). */
+  pendingApplicationId: string | null;
   principal: number;
   outstandingBalance: number;
   interestRate: number | null;
@@ -23,6 +26,7 @@ export interface MemberLoanSummaryView {
 export class MemberLoansService {
   constructor(
     private readonly loanRepository: LoanApplicationRepository,
+    private readonly loanApplicationsService: LoanApplicationsService,
     private readonly obligationRepository: ObligationRepository,
     private readonly obligationsService: ObligationsService,
     private readonly accountService: AccountService,
@@ -41,6 +45,7 @@ export class MemberLoansService {
     ]);
 
     const activeLoan = approvedApps.items.find((app) => app.status === 'approved') ?? null;
+    const pendingApp = approvedApps.items.find((app) => app.status === 'pending') ?? null;
     const outstandingBalance = bigintToSafeNumber(await this.accountService.getBalance(orgId, loanAccount.id));
 
     const installments = openObligations.items.filter((o) => o.obligationType === 'loan_installment');
@@ -54,6 +59,7 @@ export class MemberLoansService {
     return {
       hasActiveLoan: outstandingBalance > 0,
       loanApplicationId: activeLoan?.id ?? null,
+      pendingApplicationId: pendingApp?.id ?? null,
       principal: activeLoan ? bigintToSafeNumber(activeLoan.requestedAmount) : 0,
       outstandingBalance,
       interestRate: activeLoan?.interestRate ?? null,
@@ -63,6 +69,10 @@ export class MemberLoansService {
       openFinesCount: fines.length,
       openFinesTotal: fines.reduce((sum, row) => sum + bigintToSafeNumber(row.amount), 0),
     };
+  }
+
+  async getEligibility(orgId: string, membershipId: string): Promise<LoanEligibilityView> {
+    return this.loanApplicationsService.getEligibility(orgId, membershipId);
   }
 
   async getSchedule(orgId: string, membershipId: string): Promise<ObligationView[]> {

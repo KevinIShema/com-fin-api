@@ -30,6 +30,7 @@ import { IdempotencyKey } from '../../common/http/decorators/idempotency-key.dec
 import { MemberLoansService } from './member-loans.service';
 import { MemberLoanSummaryResponseDto } from './dto/member-loans.response.dto';
 import { ObligationResponseDto } from '../obligations/dto/obligation.dto';
+import { LoanEligibilityResponseDto } from '../loan-applications/dto/loan-application.response.dto';
 
 @ApiTags('member-portal')
 @ApiBearerAuth('access-token')
@@ -196,5 +197,14 @@ export class MemberLoansController {
     assertOrgMatch(orgId, tenant);
     assertMemberCaller(tenant);
     return this.loansService.getSchedule(orgId, tenant.membershipId);
+  }
+
+  @Get('eligibility')
+  @RequiresPermission('read', 'LoanApplication')
+  @ApiOkResponse({ type: LoanEligibilityResponseDto })
+  async getEligibility(@CurrentOrg() tenant: TenantRequestContext, @Param('orgId', ParseUUIDPipe) orgId: string) {
+    assertOrgMatch(orgId, tenant);
+    assertMemberCaller(tenant);
+    return this.loansService.getEligibility(orgId, tenant.membershipId);
   }
 }

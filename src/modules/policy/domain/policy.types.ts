@@ -27,6 +27,32 @@ export interface LoanEnforcementAction {
   amount?: number;
 }
 
+export interface MinSavingsBalanceRule {
+  type: 'min_savings_balance';
+  /** Whole RWF — member's current savings balance must be at least this. */
+  minBalance: number;
+}
+
+export interface MinMembershipDurationRule {
+  type: 'min_membership_duration';
+  /** Days since the member joined this organisation. */
+  minDays: number;
+}
+
+export interface MaxLoanMultipleOfSavingsRule {
+  type: 'max_loan_multiple_of_savings';
+  /** Recommended max loan = multiple * current savings balance. */
+  multiple: number;
+}
+
+/**
+ * A fixed v1 catalog of rule types (discriminated union), not a general
+ * expression engine — matches the existing overdueActions/fines.rules
+ * pattern. Admins can add/remove/reconfigure instances of these types per
+ * org; a genuinely new rule type needs a developer to add a case here.
+ */
+export type EligibilityRule = MinSavingsBalanceRule | MinMembershipDurationRule | MaxLoanMultipleOfSavingsRule;
+
 export interface LoansModulePolicy {
   profitModel: 'flat_total';
   defaultInterestRate: number;
@@ -35,6 +61,16 @@ export interface LoansModulePolicy {
   enforcement: {
     collectionMode: PolicyEnforcementMode;
     overdueActions: LoanEnforcementAction[];
+  };
+  /**
+   * Soft-warning-only signals shown to the member before/at application and
+   * to staff reviewing it — never an automated block. The existing
+   * "no overdue loan" block is NOT duplicated here; it stays driven by
+   * enforcement.overdueActions' block_new_loan tier (see
+   * LoanApplicationsService.getEligibility / .create).
+   */
+  eligibility: {
+    rules: EligibilityRule[];
   };
 }
 

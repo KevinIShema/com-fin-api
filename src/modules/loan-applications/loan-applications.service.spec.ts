@@ -22,6 +22,13 @@ const defaultLoansPolicy: LoansModulePolicy = {
   defaultTermMonths: 12,
   schedule: { frequency: 'monthly', graceDays: 7 },
   enforcement: { collectionMode: 'assess_auto_collect_manual', overdueActions: [] },
+  eligibility: {
+    rules: [
+      { type: 'min_membership_duration', minDays: 90 },
+      { type: 'min_savings_balance', minBalance: 5000 },
+      { type: 'max_loan_multiple_of_savings', multiple: 3 },
+    ],
+  },
 };
 
 describe('LoanApplicationsService', () => {
@@ -120,6 +127,110 @@ describe('LoanApplicationsService', () => {
       await expect(service.create(orgId, orgAdmin, { requestedAmount: 50000, purpose: 'x' })).rejects.toThrow(
         StaffCannotSubmitLoanApplicationError,
       );
+    });
+
+    it('still succeeds even when the member would fail every eligibility rule (soft warning only — create() never gates on eligibility)', async () => {
+      repository.create.mockResolvedValue(pendingApplication);
+      // A brand-new member with 0 savings fails min_savings_balance, min_membership_duration
+      // and would have a $0 max recommended amount — none of that should reach create().
+      accountService.ensureMemberSavingsAccount.mockResolvedValue({
+        id: 'acct-savings',
+        orgId,
+        ownerMembershipId: member.membershipId,
+        accountType: 'member_savings',
+        normalBalanceSide: 'credit',
+        currency: 'RWF',
+        status: 'active',
+      });
+      accountService.getBalance.mockResolvedValue(0n);
+      repository.findMembershipJoinedAt.mockResolvedValue(new Date());
+
+      const result = await service.create(orgId, member, { requestedAmount: 50000, purpose: 'School fees' });
+
+      expect(repository.create).toHaveBeenCalled();
+      expect(result.status).toBe('pending');
+    });
+  });
+
+  describe('getEligibility', () => {
+    const savingsAccount: AccountRecord = { ...loanAccount, id: 'acct-savings', accountType: 'member_savings', normalBalanceSide: 'credit' };
+
+    it('evaluates min_savings_balance against the current savings balance', async () => {
+      accountService.ensureMemberSavingsAccount.mockResolvedValue(savingsAccount);
+      accountService.getBalance.mockResolvedValue(2000n);
+      repository.findMembershipJoinedAt.mockResolvedValue(new Date());
+      policyService.getLoansPolicy.mockResolvedValue({
+        ...defaultLoansPolicy,
+        eligibility: { rules: [{ type: 'min_savings_balance', minBalance: 5000 }] },
+      });
+
+      const result = await service.getEligibility(orgId, 'membership-1');
+
+      expect(result.signals).toEqual([
+        { type: 'min_savings_balance', passed: false, minBalance: 5000, currentBalance: 2000 },
+      ]);
+    });
+
+    it('evaluates min_membership_duration against days since joining', async () => {
+      accountService.ensureMemberSavingsAccount.mockResolvedValue(savingsAccount);
+      accountService.getBalance.mockResolvedValue(0n);
+      repository.findMembershipJoinedAt.mockResolvedValue(new Date(Date.now() - 120 * 24 * 60 * 60 * 1000));
+      policyService.getLoansPolicy.mockResolvedValue({
+        ...defaultLoansPolicy,
+        eligibility: { rules: [{ type: 'min_membership_duration', minDays: 90 }] },
+      });
+
+      const result = await service.getEligibility(orgId, 'membership-1');
+
+      expect(result.signals[0]?.passed).toBe(true);
+      expect(result.signals[0]?.currentDays).toBeGreaterThanOrEqual(119);
+    });
+
+    it('computes maxRecommendedAmount from max_loan_multiple_of_savings and always marks it passed', async () => {
+      accountService.ensureMemberSavingsAccount.mockResolvedValue(savingsAccount);
+      accountService.getBalance.mockResolvedValue(10000n);
+      repository.findMembershipJoinedAt.mockResolvedValue(new Date());
+      policyService.getLoansPolicy.mockResolvedValue({
+        ...defaultLoansPolicy,
+        eligibility: { rules: [{ type: 'max_loan_multiple_of_savings', multiple: 3 }] },
+      });
+
+      const result = await service.getEligibility(orgId, 'membership-1');
+
+      expect(result.maxRecommendedAmount).toBe(30000);
+      expect(result.signals).toEqual([
+        { type: 'max_loan_multiple_of_savings', passed: true, multiple: 3, currentBalance: 10000, maxRecommendedAmount: 30000 },
+      ]);
+    });
+
+    it('adds a no_overdue_installment signal only when a block_new_loan tier is configured', async () => {
+      accountService.ensureMemberSavingsAccount.mockResolvedValue(savingsAccount);
+      accountService.getBalance.mockResolvedValue(0n);
+      repository.findMembershipJoinedAt.mockResolvedValue(new Date());
+      obligationsService.getMaxLoanOverdueDays.mockResolvedValue(45);
+      policyService.getLoansPolicy.mockResolvedValue({
+        ...defaultLoansPolicy,
+        eligibility: { rules: [] },
+        enforcement: { collectionMode: 'assess_auto_collect_manual', overdueActions: [{ afterDays: 30, action: 'block_new_loan' }] },
+      });
+
+      const result = await service.getEligibility(orgId, 'membership-1');
+
+      expect(result.signals).toEqual([
+        { type: 'no_overdue_installment', passed: false, overdueDays: 45, blockAfterDays: 30 },
+      ]);
+    });
+
+    it('omits the no_overdue_installment signal when no block_new_loan tier is configured', async () => {
+      accountService.ensureMemberSavingsAccount.mockResolvedValue(savingsAccount);
+      accountService.getBalance.mockResolvedValue(0n);
+      repository.findMembershipJoinedAt.mockResolvedValue(new Date());
+      policyService.getLoansPolicy.mockResolvedValue({ ...defaultLoansPolicy, eligibility: { rules: [] } });
+
+      const result = await service.getEligibility(orgId, 'membership-1');
+
+      expect(result.signals).toEqual([]);
+      expect(result.maxRecommendedAmount).toBeNull();
     });
   });
 
@@ -272,6 +383,25 @@ describe('LoanApplicationsService', () => {
       expect(result.creditSummary.verifiedContributionsCount).toBe(4);
       expect(result.creditSummary.rejectedContributionsCount).toBe(1);
       expect(result.creditSummary.memberSinceDays).toBeGreaterThanOrEqual(29);
+    });
+
+    it('also includes the soft-warning eligibility signals alongside the credit summary', async () => {
+      repository.findById.mockResolvedValue(pendingApplication);
+      commentRepository.listForApplication.mockResolvedValue([]);
+      const savingsAccount: AccountRecord = { ...loanAccount, id: 'acct-savings', accountType: 'member_savings', normalBalanceSide: 'credit' };
+      accountService.ensureMemberSavingsAccount.mockResolvedValue(savingsAccount);
+      accountService.getBalance.mockResolvedValue(15000n);
+      repository.findMembershipJoinedAt.mockResolvedValue(new Date());
+      repository.countPaymentClaimsByStatus.mockResolvedValue(0);
+
+      const result = await service.get(orgId, treasurer, 'loan-1');
+
+      expect(result.eligibility.signals).toHaveLength(3);
+      expect(result.eligibility.signals.map((s) => s.type)).toEqual([
+        'min_membership_duration',
+        'min_savings_balance',
+        'max_loan_multiple_of_savings',
+      ]);
     });
   });
 });
