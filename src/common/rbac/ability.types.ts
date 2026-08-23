@@ -28,6 +28,7 @@ export type Subject =
   | 'LoanApplication'
   | 'LoanRepayment'
   | 'MemberObligation'
+  | 'MemberMessage'
   | 'Notification'
   | 'AuditLog'
   | 'all';

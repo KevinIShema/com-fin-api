@@ -9,6 +9,7 @@ import { MeetingsModule } from '../meetings/meetings.module';
 import { RotationModule } from '../rotation/rotation.module';
 import { LoanApplicationsModule } from '../loan-applications/loan-applications.module';
 import { ObligationsModule } from '../obligations/obligations.module';
+import { MemberMessagesModule } from '../member-messages/member-messages.module';
 import {
   MemberAttendanceController,
   MemberDashboardController,
@@ -17,6 +18,7 @@ import {
 } from './member-portal.controller';
 import { MemberAuthController } from './member-auth.controller';
 import { MemberInvitesController } from './member-invites.controller';
+import { MemberMessagesPortalController } from './member-messages-portal.controller';
 import { MemberMembershipsService } from './member-memberships.service';
 import { MemberSavingsService } from './member-savings.service';
 import { MemberDashboardService } from './member-dashboard.service';
@@ -36,6 +38,7 @@ import { MemberLoansService } from './member-loans.service';
     RotationModule,
     LoanApplicationsModule,
     ObligationsModule,
+    MemberMessagesModule,
   ],
   controllers: [
     MemberAuthController,
@@ -44,6 +47,7 @@ import { MemberLoansService } from './member-loans.service';
     MemberSavingsController,
     MemberAttendanceController,
     MemberLoansController,
+    MemberMessagesPortalController,
   ],
   providers: [
     MemberMembershipsService,

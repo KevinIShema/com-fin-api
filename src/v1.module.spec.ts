@@ -21,6 +21,7 @@ import { OrgDashboardModule } from './modules/org-dashboard/org-dashboard.module
 import { ObligationsModule } from './modules/obligations/obligations.module';
 import { PolicyModule } from './modules/policy/policy.module';
 import { LoanRepaymentsModule } from './modules/loan-repayments/loan-repayments.module';
+import { MemberMessagesModule } from './modules/member-messages/member-messages.module';
 
 /**
  * Metadata-only checks (no Nest app bootstrap, no DB) — this just proves the
@@ -53,6 +54,7 @@ describe('V1Module', () => {
       ObligationsModule,
       PolicyModule,
       LoanRepaymentsModule,
+      MemberMessagesModule,
     ];
 
     expect(new Set(v1Imports).size).toBe(v1Imports.length);

@@ -19,6 +19,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 import { ObligationsModule } from './modules/obligations/obligations.module';
 import { PolicyModule } from './modules/policy/policy.module';
 import { LoanRepaymentsModule } from './modules/loan-repayments/loan-repayments.module';
+import { MemberMessagesModule } from './modules/member-messages/member-messages.module';
 
 /**
  * Every feature module that makes up the v1 API surface, in one place. Every
@@ -54,6 +55,7 @@ import { LoanRepaymentsModule } from './modules/loan-repayments/loan-repayments.
     ObligationsModule,
     PolicyModule,
     LoanRepaymentsModule,
+    MemberMessagesModule,
   ],
 })
 export class V1Module {}

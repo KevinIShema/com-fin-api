@@ -50,6 +50,7 @@ const ALL_SUBJECT_ACTIONS: Record<string, string[]> = {
   loan_application: ['create', 'read', 'update'],
   loan_repayment: ['create', 'read', 'update'],
   member_obligation: ['create', 'read', 'update'],
+  member_message: ['create', 'read', 'update'],
   audit_log: ['read'],
 };
 
@@ -106,6 +107,8 @@ const ROLE_PERMISSION_GRANTS: Record<(typeof ORG_ROLES)[number]['key'], string[]
     'loan_repayment:update',
     'member_obligation:read',
     'member_obligation:update',
+    'member_message:read',
+    'member_message:update',
     'notification:read',
     'notification:update',
     'audit_log:read',
@@ -123,6 +126,8 @@ const ROLE_PERMISSION_GRANTS: Record<(typeof ORG_ROLES)[number]['key'], string[]
     'group:read',
     'rotation_queue:read',
     'receipt:read',
+    'member_message:read',
+    'member_message:update',
     'notification:read',
     'notification:update',
   ],
@@ -154,6 +159,8 @@ const ROLE_PERMISSION_GRANTS: Record<(typeof ORG_ROLES)[number]['key'], string[]
     'loan_repayment:read',
     'member_obligation:read',
     'member_obligation:update',
+    'member_message:create',
+    'member_message:read',
   ],
 };
 
