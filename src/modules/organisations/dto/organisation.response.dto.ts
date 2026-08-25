@@ -25,6 +25,12 @@ export class OrganisationResponseDto {
   @ApiProperty({ nullable: true, description: 'Shown to an invited member before they can accept an invite to this organisation.' })
   termsAndConditions!: string | null;
 
+  @ApiProperty({ nullable: true, description: 'Advisory cap on active member count, set by platform staff. Null = unlimited.' })
+  maxMembers!: number | null;
+
+  @ApiProperty({ nullable: true, description: 'Advisory cap on monthly transaction volume (whole RWF), set by platform staff. Null = unlimited.' })
+  maxMonthlyVolume!: number | null;
+
   @ApiProperty()
   createdAt!: Date;
 

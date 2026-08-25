@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class PlatformStaffMemberResponseDto {
   @ApiProperty({ format: 'uuid' })
@@ -13,7 +13,7 @@ export class PlatformStaffMemberResponseDto {
   @ApiProperty({ nullable: true })
   phone!: string | null;
 
-  @ApiProperty({ enum: ['platform_admin'] })
+  @ApiProperty({ enum: ['platform_admin', 'platform_support', 'platform_compliance'] })
   roleKey!: string;
 
   @ApiProperty()
@@ -21,4 +21,11 @@ export class PlatformStaffMemberResponseDto {
 
   @ApiProperty()
   grantedAt!: Date;
+}
+
+export class InvitePlatformStaffResponseDto extends PlatformStaffMemberResponseDto {
+  @ApiPropertyOptional({
+    description: 'Present only when this invite created a brand-new account — show this once, it is never retrievable again.',
+  })
+  temporaryPassword?: string;
 }

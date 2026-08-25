@@ -1,7 +1,14 @@
-export class PlatformStaffIdentifierNotFoundError extends Error {
+export class PlatformStaffFullNameRequiredError extends Error {
   constructor() {
-    super('No existing platform account matches that email or phone.');
-    this.name = 'PlatformStaffIdentifierNotFoundError';
+    super('No existing account matches that identifier — provide a full name to create one.');
+    this.name = 'PlatformStaffFullNameRequiredError';
+  }
+}
+
+export class PlatformStaffIdentifierMustBeEmailError extends Error {
+  constructor() {
+    super('A brand-new platform staff account needs an email as the identifier — platform staff sign in with email, never a phone number.');
+    this.name = 'PlatformStaffIdentifierMustBeEmailError';
   }
 }
 

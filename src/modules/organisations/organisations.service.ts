@@ -68,6 +68,10 @@ export class OrganisationsService {
     return this.organisationRepository.update(orgId, input);
   }
 
+  updateTenantLimits(orgId: string, input: { maxMembers?: number | null; maxMonthlyVolume?: number | null }): Promise<OrganisationRecord> {
+    return this.organisationRepository.updateTenantLimits(orgId, input);
+  }
+
   /**
    * Registers a new (pending) organisation, optionally with a founding org_admin
    * created atomically in the same operation — see plan decision #2. The

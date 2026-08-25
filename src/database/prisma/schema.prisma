@@ -39,6 +39,8 @@ model User {
   transactionReversalsInitiated TransactionReversal[]    @relation("TransactionReversalInitiatedBy")
   memberMessagesSubmitted       MemberMessage[]          @relation("MemberMessageSubmittedBy")
   memberMessagesResolved        MemberMessage[]          @relation("MemberMessageResolvedBy")
+  enquiriesSubmitted            Enquiry[]                @relation("EnquirySubmittedBy")
+  enquiryReplies                EnquiryReply[]           @relation("EnquiryReplyAuthor")
 
   @@map("user")
 }
@@ -52,6 +54,10 @@ model Organisation {
   defaultLanguage         String                   @default("rw") @map("default_language")
   status                  String                   @default("pending")
   termsAndConditions      String?                  @map("terms_and_conditions")
+  /// Nullable tenant caps a platform operator can set on an org (blank = unlimited).
+  /// Advisory only for now — nothing enforces these yet; see plan doc.
+  maxMembers              Int?                     @map("max_members")
+  maxMonthlyVolume        Int?                     @map("max_monthly_volume")
   createdAt               DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt               DateTime                 @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   accounts                Account[]
@@ -77,6 +83,8 @@ model Organisation {
   transactionReversals    TransactionReversal[]
   memberObligations       MemberObligation[]
   memberMessages          MemberMessage[]
+  enquiries               Enquiry[]
+  enquiryReplies          EnquiryReply[]
 
   @@index([district])
   @@index([status])
@@ -765,4 +773,47 @@ model MemberMessage {
   @@index([orgId, status])
   @@index([orgId, membershipId])
   @@map("member_message")
+}
+
+/// A lightweight org-to-platform-staff message thread — deliberately NOT a
+/// support-ticket system (no priority/assignment/SLA fields by design, see plan
+/// doc). An org admin/treasurer/secretary opens one, platform staff and the org
+/// can both add replies, and platform staff mark it resolved.
+model Enquiry {
+  id                String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId             String         @map("org_id") @db.Uuid
+  submittedByUserId String         @map("submitted_by_user_id") @db.Uuid
+  subject           String
+  message           String
+  status            String         @default("open")
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  org               Organisation   @relation(fields: [orgId], references: [id])
+  submittedByUser   User           @relation("EnquirySubmittedBy", fields: [submittedByUserId], references: [id])
+  replies           EnquiryReply[]
+
+  @@index([orgId, status])
+  @@map("enquiry")
+}
+
+model EnquiryReply {
+  id           String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// Denormalized from the parent Enquiry so RLS can apply directly to this
+  /// table too, matching the loan_application_comment precedent — every
+  /// tenant-sensitive table carries its own org_id rather than relying on a
+  /// join through its parent.
+  orgId        String       @map("org_id") @db.Uuid
+  enquiryId    String       @map("enquiry_id") @db.Uuid
+  authorUserId String       @map("author_user_id") @db.Uuid
+  /// True when authored by KEBA platform staff (via the platform_bypass
+  /// connection, no tenant org_id set); false for the org's own follow-up.
+  isStaffReply Boolean      @default(false) @map("is_staff_reply")
+  message      String
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  org          Organisation @relation(fields: [orgId], references: [id])
+  enquiry      Enquiry      @relation(fields: [enquiryId], references: [id])
+  authorUser   User         @relation("EnquiryReplyAuthor", fields: [authorUserId], references: [id])
+
+  @@index([enquiryId, createdAt])
+  @@map("enquiry_reply")
 }

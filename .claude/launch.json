@@ -18,6 +18,12 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["--prefix", "C:\\Users\\Keshy\\com-fin-platform", "run", "dev"],
       "port": 3001
+    },
+    {
+      "name": "com-fin-member-app",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "C:\\Users\\Keshy\\com-fin-member-app", "run", "web"],
+      "port": 8081
     }
   ]
 }

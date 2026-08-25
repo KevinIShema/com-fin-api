@@ -96,6 +96,18 @@ export class OrganisationRepository {
     return this.toRecord(row);
   }
 
+  /** Platform-staff-only — see OrganisationsController.updateTenantLimits(). */
+  async updateTenantLimits(orgId: string, input: { maxMembers?: number | null; maxMonthlyVolume?: number | null }): Promise<OrganisationRecord> {
+    const row = await this.prisma.organisation.update({
+      where: { id: orgId },
+      data: {
+        ...(input.maxMembers !== undefined ? { maxMembers: input.maxMembers } : {}),
+        ...(input.maxMonthlyVolume !== undefined ? { maxMonthlyVolume: input.maxMonthlyVolume } : {}),
+      },
+    });
+    return this.toRecord(row);
+  }
+
   private toRecord(row: {
     id: string;
     name: string;
@@ -105,6 +117,8 @@ export class OrganisationRepository {
     defaultLanguage: string;
     status: string;
     termsAndConditions: string | null;
+    maxMembers: number | null;
+    maxMonthlyVolume: number | null;
     createdAt: Date;
     updatedAt: Date;
   }): OrganisationRecord {
@@ -117,6 +131,8 @@ export class OrganisationRepository {
       defaultLanguage: row.defaultLanguage,
       status: row.status as OrganisationStatus,
       termsAndConditions: row.termsAndConditions,
+      maxMembers: row.maxMembers,
+      maxMonthlyVolume: row.maxMonthlyVolume,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     };

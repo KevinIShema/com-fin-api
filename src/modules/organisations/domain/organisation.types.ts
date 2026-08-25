@@ -9,6 +9,8 @@ export interface OrganisationRecord {
   defaultLanguage: string;
   status: OrganisationStatus;
   termsAndConditions: string | null;
+  maxMembers: number | null;
+  maxMonthlyVolume: number | null;
   createdAt: Date;
   updatedAt: Date;
 }

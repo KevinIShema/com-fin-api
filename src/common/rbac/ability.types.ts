@@ -31,6 +31,7 @@ export type Subject =
   | 'MemberMessage'
   | 'Notification'
   | 'AuditLog'
+  | 'Enquiry'
   | 'all';
 
 export type AppAbility = MongoAbility<[Action, Subject]>;

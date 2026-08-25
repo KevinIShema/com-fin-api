@@ -18,6 +18,7 @@ import { OrganisationModuleRepository } from './repositories/organisation-module
 import { ListOrganisationsQueryDto } from './dto/list-organisations.query.dto';
 import { RegisterOrganisationDto } from './dto/register-organisation.dto';
 import { UpdateOrganisationDto } from './dto/update-organisation.dto';
+import { UpdateTenantLimitsDto } from './dto/update-tenant-limits.dto';
 import { RejectOrganisationDto } from './dto/reject-organisation.dto';
 import { SuspendOrganisationDto } from './dto/suspend-organisation.dto';
 import { ToggleModuleDto } from './dto/toggle-module.dto';
@@ -178,6 +179,26 @@ export class OrganisationsController {
     @Param('orgId', ParseUUIDPipe) orgId: string,
   ): Promise<OrganisationResponseDto> {
     return this.runTransition(() => this.lifecycleService.archive(orgId, user.id));
+  }
+
+  @Patch(':orgId/limits')
+  @RequiresPlatformRole()
+  @SkipOrgContext()
+  @ApiOkResponse({ type: OrganisationResponseDto })
+  async updateTenantLimits(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Body() dto: UpdateTenantLimitsDto,
+  ): Promise<OrganisationResponseDto> {
+    const result = await this.organisationsService.updateTenantLimits(orgId, dto);
+    await this.auditLogRepository.writeAsPlatformIntoOrgChain(orgId, {
+      actorUserId: user.id,
+      action: 'organisation.tenant_limits_updated',
+      subjectType: 'Organisation',
+      subjectId: orgId,
+      metadata: { maxMembers: dto.maxMembers, maxMonthlyVolume: dto.maxMonthlyVolume },
+    });
+    return result;
   }
 
   @Get(':orgId/modules')

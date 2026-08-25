@@ -7,11 +7,12 @@ import { AuditLogRepository } from '../../common/audit/audit-log.repository';
 import type { AuthenticatedUser } from '../../common/auth/jwt-payload.interface';
 import { PlatformStaffService } from './platform-staff.service';
 import { InvitePlatformStaffDto, AssignPlatformRoleDto } from './dto/invite-platform-staff.dto';
-import { PlatformStaffMemberResponseDto } from './dto/platform-staff-member.response.dto';
+import { InvitePlatformStaffResponseDto, PlatformStaffMemberResponseDto } from './dto/platform-staff-member.response.dto';
 import {
   InvalidPlatformRoleKeyError,
   PlatformStaffEmailRequiredError,
-  PlatformStaffIdentifierNotFoundError,
+  PlatformStaffFullNameRequiredError,
+  PlatformStaffIdentifierMustBeEmailError,
   PlatformStaffNotFoundError,
 } from './domain/platform-staff.errors';
 
@@ -34,25 +35,26 @@ export class PlatformStaffController {
 
   @Post()
   @RequiresPlatformRole('platform_admin')
-  @ApiCreatedResponse({ type: PlatformStaffMemberResponseDto })
+  @ApiCreatedResponse({ type: InvitePlatformStaffResponseDto })
   async invite(
     @CurrentUser() actor: AuthenticatedUser,
     @Body() dto: InvitePlatformStaffDto,
-  ): Promise<PlatformStaffMemberResponseDto> {
+  ): Promise<InvitePlatformStaffResponseDto> {
     try {
-      const staffMember = await this.platformStaffService.invite(dto.identifier, dto.roleKey);
+      const { staffMember, temporaryPassword } = await this.platformStaffService.invite(dto.identifier, dto.roleKey, dto.fullName);
       await this.auditLogRepository.writePlatformScoped({
         actorUserId: actor.id,
-        action: 'platform_staff.granted',
+        action: temporaryPassword ? 'platform_staff.created_and_granted' : 'platform_staff.granted',
         subjectType: 'User',
         subjectId: staffMember.userId,
         metadata: { roleKey: staffMember.roleKey },
       });
-      return staffMember;
+      return { ...staffMember, temporaryPassword };
     } catch (err) {
-      if (err instanceof PlatformStaffIdentifierNotFoundError) throw new NotFoundException(err.message, { cause: err });
       if (err instanceof InvalidPlatformRoleKeyError) throw new ConflictException(err.message, { cause: err });
       if (err instanceof PlatformStaffEmailRequiredError) throw new ConflictException(err.message, { cause: err });
+      if (err instanceof PlatformStaffFullNameRequiredError) throw new ConflictException(err.message, { cause: err });
+      if (err instanceof PlatformStaffIdentifierMustBeEmailError) throw new ConflictException(err.message, { cause: err });
       throw err;
     }
   }

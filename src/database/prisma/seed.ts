@@ -24,9 +24,16 @@ const ORG_ROLES = [
   { key: 'member', name: 'Member' },
 ] as const;
 
-// MVP: platform_admin is the only platform-scope role — one internal role
-// manages every tenant. No Support/Compliance split yet.
-const PLATFORM_ROLES = [{ key: 'platform_admin', name: 'Platform Admin' }] as const;
+// Three platform-scope roles now exist (see com-fin-api-sdk's PlatformRoleKey/
+// PLATFORM_ROLE_LABELS, which already committed to this split). Still zero
+// role_permission grants for platform scope (see below) — access comes purely
+// from the coarse @RequiresPlatformRole()/@RequiresPlatformRole('platform_admin')
+// guard split already in place on each controller, not a permission matrix.
+const PLATFORM_ROLES = [
+  { key: 'platform_admin', name: 'Super Admin' },
+  { key: 'platform_support', name: 'Support' },
+  { key: 'platform_compliance', name: 'Compliance' },
+] as const;
 
 const ALL_SUBJECT_ACTIONS: Record<string, string[]> = {
   organisation: ['read', 'update'],
@@ -52,6 +59,7 @@ const ALL_SUBJECT_ACTIONS: Record<string, string[]> = {
   member_obligation: ['create', 'read', 'update'],
   member_message: ['create', 'read', 'update'],
   audit_log: ['read'],
+  enquiry: ['create', 'read'],
 };
 
 const ROLE_PERMISSION_GRANTS: Record<(typeof ORG_ROLES)[number]['key'], string[]> = {
@@ -112,6 +120,8 @@ const ROLE_PERMISSION_GRANTS: Record<(typeof ORG_ROLES)[number]['key'], string[]
     'notification:read',
     'notification:update',
     'audit_log:read',
+    'enquiry:create',
+    'enquiry:read',
   ],
   secretary: [
     'organisation:read',
@@ -130,6 +140,8 @@ const ROLE_PERMISSION_GRANTS: Record<(typeof ORG_ROLES)[number]['key'], string[]
     'member_message:update',
     'notification:read',
     'notification:update',
+    'enquiry:create',
+    'enquiry:read',
   ],
   member: [
     'organisation:read',
