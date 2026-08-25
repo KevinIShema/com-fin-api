@@ -37,7 +37,7 @@ export interface AuthResult {
   tokens: AuthTokens;
   user: UserRecord;
   memberships: ActiveMembershipRecord[];
-  staffOrg: ActiveStaffRecord | null;
+  staffOrgs: ActiveStaffRecord[];
   platformRole: string | null;
   expiresIn: number;
   activeOrgId: string | null;
@@ -53,7 +53,7 @@ export class AuthService {
     private readonly passwordService: PasswordService,
     private readonly tokenService: TokenService,
     private readonly loginHistoryRepository: LoginHistoryRepository,
-  ) {}
+  ) { }
 
   async register(input: RegisterInput): Promise<AuthResult> {
     if (!input.email && !input.phone) {
@@ -75,11 +75,11 @@ export class AuthService {
       preferredLanguage: input.preferredLanguage,
     });
 
-    // A brand-new user has no memberships/staff assignment yet — tokens are
+    // A brand-new user has no memberships/staff assignments yet — tokens are
     // still issued so they can immediately proceed to accept an invite. A
     // self-registered user can never already hold a platform-staff role, and
     // has no organisation to be "active" yet.
-    return this.issueTokens(user, [], null, null, null);
+    return this.issueTokens(user, [], [], null, null);
   }
 
   async login(input: LoginInput): Promise<AuthResult> {
@@ -99,25 +99,25 @@ export class AuthService {
     }
 
     const memberships = await this.membershipLookupRepository.findActiveMembershipsForUser(user.id);
-    const staffOrg = await this.organisationStaffLookupRepository.findForUser(user.id);
+    const staffOrgs = await this.organisationStaffLookupRepository.findForUser(user.id);
     const platformRole = await this.platformMembershipLookupRepository.findActiveRoleKeyForUser(user.id);
 
     // Policy: platform staff and organisation staff (org_admin/treasurer/
     // secretary) must sign in with email — phone login is reserved for plain
     // members on com-fin-member-app. `identifier` matched by findByEmailOrPhone
     // above via EITHER email or phone; if it matched phone (not this user's
-    // email) and this account turns out to be staff, reject rather than
-    // silently logging them in — even though the password was correct, this
-    // is not a credentials failure, so it is not recorded as one.
+    // email) and this account turns out to be staff anywhere, reject rather
+    // than silently logging them in — even though the password was correct,
+    // this is not a credentials failure, so it is not recorded as one.
     const usedPhone = input.identifier !== user.email;
-    if (usedPhone && (staffOrg || platformRole)) {
+    if (usedPhone && (staffOrgs.length > 0 || platformRole)) {
       throw new StaffMustUseEmailError();
     }
 
     await this.loginHistoryRepository.record(user.id, 'success', input.ipAddress, input.userAgent);
-    // Never auto-select an org on login, even with exactly one membership — the
-    // client always goes through an explicit select-organisation step.
-    return this.issueTokens(user, memberships, staffOrg, platformRole, null);
+    // Never auto-select an org on login, even with exactly one membership/staff
+    // org — the client always goes through an explicit select-organisation step.
+    return this.issueTokens(user, memberships, staffOrgs, platformRole, null);
   }
 
   async refresh(refreshToken: string): Promise<AuthResult> {
@@ -129,25 +129,25 @@ export class AuthService {
     // Re-fetched fresh from DB (not from the old token) so a role change or
     // suspension since the last login takes effect on refresh.
     const memberships = await this.membershipLookupRepository.findActiveMembershipsForUser(user.id);
-    const staffOrg = await this.organisationStaffLookupRepository.findForUser(user.id);
+    const staffOrgs = await this.organisationStaffLookupRepository.findForUser(user.id);
     const platformRole = await this.platformMembershipLookupRepository.findActiveRoleKeyForUser(user.id);
     // The refresh token carries the org selected at select/switch-organisation
     // time (if any) — carry it forward only while that org is still reachable
-    // (a member org still in `memberships`, or still the user's staffOrg), so
-    // a since-removed relationship silently drops back to "no org".
+    // (a member org still in `memberships`, or still one of the user's
+    // `staffOrgs`), so a since-removed relationship silently drops back to "no org".
     const stillReachable =
-      payload.orgId && (memberships.some((m) => m.orgId === payload.orgId) || staffOrg?.orgId === payload.orgId);
+      payload.orgId && (memberships.some((m) => m.orgId === payload.orgId) || staffOrgs.some((s) => s.orgId === payload.orgId));
     const activeOrgId = stillReachable ? (payload.orgId as string) : null;
-    return this.issueTokens(user, memberships, staffOrg, platformRole, activeOrgId);
+    return this.issueTokens(user, memberships, staffOrgs, platformRole, activeOrgId);
   }
 
-  /** Verifies the user has SOME relationship to org_id — a member row or their (single) staff assignment — before confirming selection. */
+  /** Verifies the user has SOME relationship to org_id — a member row or one of their staff assignments — before confirming selection. */
   async selectOrganisation(userId: string, orgId: string): Promise<AuthResult> {
-    const [membership, staffOrg] = await Promise.all([
+    const [membership, staffOrgs] = await Promise.all([
       this.membershipLookupRepository.findActiveMembership(userId, orgId),
       this.organisationStaffLookupRepository.findForUser(userId),
     ]);
-    if (!membership && staffOrg?.orgId !== orgId) {
+    if (!membership && !staffOrgs.some((s) => s.orgId === orgId)) {
       throw new NoActiveMembershipError();
     }
     const user = await this.userRepository.findById(userId);
@@ -156,7 +156,7 @@ export class AuthService {
     }
     const memberships = await this.membershipLookupRepository.findActiveMembershipsForUser(userId);
     const platformRole = await this.platformMembershipLookupRepository.findActiveRoleKeyForUser(userId);
-    return this.issueTokens(user, memberships, staffOrg, platformRole, orgId);
+    return this.issueTokens(user, memberships, staffOrgs, platformRole, orgId);
   }
 
   /** Self-service only — the caller can only ever change their own language, never anyone else's. */
@@ -184,7 +184,7 @@ export class AuthService {
   private issueTokens(
     user: UserRecord,
     memberships: ActiveMembershipRecord[],
-    staffOrg: ActiveStaffRecord | null,
+    staffOrgs: ActiveStaffRecord[],
     platformRole: string | null,
     activeOrgId: string | null,
   ): AuthResult {
@@ -193,16 +193,14 @@ export class AuthService {
       membershipId: m.membershipId,
       roleKey: m.roleKey,
     }));
-    const staffClaim: StaffClaim | null = staffOrg
-      ? { orgId: staffOrg.orgId, staffId: staffOrg.staffId, roleKey: staffOrg.roleKey }
-      : null;
-    const accessToken = this.tokenService.signAccessToken(user.id, membershipClaims, staffClaim, platformRole);
+    const staffClaims: StaffClaim[] = staffOrgs.map((s) => ({ orgId: s.orgId, staffId: s.staffId, roleKey: s.roleKey }));
+    const accessToken = this.tokenService.signAccessToken(user.id, membershipClaims, staffClaims, platformRole);
     const refreshToken = this.tokenService.signRefreshToken(user.id, activeOrgId ?? undefined);
     return {
       tokens: { accessToken, refreshToken },
       user,
       memberships,
-      staffOrg,
+      staffOrgs,
       platformRole,
       activeOrgId,
       expiresIn: this.tokenService.accessTokenExpiresIn(accessToken),

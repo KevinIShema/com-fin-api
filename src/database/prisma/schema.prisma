@@ -27,7 +27,7 @@ model User {
   invitesSent                   MembershipInvite[]       @relation("InviteInvitedBy")
   invitesReceived               MembershipInvite[]       @relation("InviteForUser")
   organisationModulesSet        OrganisationModule[]     @relation("ModuleEnabledBy")
-  organisationStaff             OrganisationStaff?
+  organisationStaff             OrganisationStaff[]
   paymentClaimsReviewed         PaymentClaim[]           @relation("PaymentClaimReviewedBy")
   paymentClaimsSubmitted        PaymentClaim[]           @relation("PaymentClaimSubmittedBy")
   platformMembership            PlatformMembership?
@@ -167,21 +167,25 @@ model LoginHistory {
 }
 
 /// Organisation staff (org_admin/treasurer/secretary) — deliberately separate
-/// from `Membership` (plain 'member' role only, multi-org). A staffer is
-/// linked to exactly ONE organisation, ever, on a given account (`userId` is
-/// globally unique here) — to be staff at a second org they need a different
-/// email/account. This is the com-fin-admin-facing table; `Membership` is the
-/// com-fin-member-app-facing one. The same person CAN hold both simultaneously
-/// on the same account (be staff at org A and also a plain member elsewhere,
-/// or even of org A itself) — those are two independent, unrelated rows.
-/// Tenant-scoped (org_id NOT NULL, RLS'd) like `membership`, with the same
-/// dual-clause policy shape so a not-yet-org-scoped session (login) can look
-/// up "does this user have a staff assignment, and where" via
-/// TenantContextService.withUserScope() before any org is selected.
+/// from `Membership` (plain 'member' role only), but the same multi-org shape:
+/// `@@unique([orgId, userId])`, so an account can be staff at any number of
+/// different organisations at once (one row each) — the same way one WhatsApp
+/// account can be an admin of several different groups. Only one ACTIVE staff
+/// row per (org, user) is allowed; re-attaching after leaving reactivates the
+/// existing row rather than inserting a duplicate (see
+/// OrganisationStaffRepository.attachOrReactivate). This is the
+/// com-fin-admin-facing table; `Membership` is the com-fin-member-app-facing
+/// one. The same person CAN hold both simultaneously on the same account (be
+/// staff at org A and also a plain member elsewhere, or even of org A itself)
+/// — those are two independent, unrelated rows. Tenant-scoped (org_id NOT
+/// NULL, RLS'd) like `membership`, with the same dual-clause policy shape so a
+/// not-yet-org-scoped session (login) can look up "which orgs is this user
+/// staff of" via TenantContextService.withUserScope() before any org is
+/// selected.
 model OrganisationStaff {
   id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   orgId     String    @map("org_id") @db.Uuid
-  userId    String    @unique @map("user_id") @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
   roleId    String    @map("role_id") @db.Uuid
   status    String    @default("active")
   joinedAt  DateTime  @default(now()) @map("joined_at") @db.Timestamptz(6)
@@ -193,7 +197,9 @@ model OrganisationStaff {
   role Role         @relation(fields: [roleId], references: [id])
   user User         @relation(fields: [userId], references: [id])
 
+  @@unique([orgId, userId])
   @@index([orgId, roleId])
+  @@index([userId])
   @@map("organisation_staff")
 }
 

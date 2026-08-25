@@ -29,7 +29,7 @@ import {
   RegisterOrganisationResponseDto,
 } from './dto/organisation.response.dto';
 import { OrganisationModuleResponseDto } from './dto/organisation-module.response.dto';
-import { FoundingAdminAlreadyExistsError, InvalidOrganisationTransitionError, OrganisationAccessDeniedError, OrganisationNotFoundError } from './domain/organisation.errors';
+import { InvalidOrganisationTransitionError, OrganisationAccessDeniedError, OrganisationNotFoundError } from './domain/organisation.errors';
 import { MembershipNotFoundError } from '../memberships/domain/membership.errors';
 
 @ApiTags('organisations')
@@ -71,20 +71,15 @@ export class OrganisationsController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: RegisterOrganisationDto,
   ): Promise<RegisterOrganisationResponseDto> {
-    try {
-      const result = await this.organisationsService.register(dto);
-      await this.auditLogRepository.writeAsPlatformIntoOrgChain(result.organisation.id, {
-        actorUserId: user.id,
-        action: 'organisation.registered',
-        subjectType: 'Organisation',
-        subjectId: result.organisation.id,
-        metadata: { hasFoundingAdmin: Boolean(dto.initialAdmin) },
-      });
-      return { ...result.organisation, foundingAdminTemporaryPassword: result.foundingAdminTemporaryPassword };
-    } catch (err) {
-      if (err instanceof FoundingAdminAlreadyExistsError) throw new ConflictException(err.message, { cause: err });
-      throw err;
-    }
+    const result = await this.organisationsService.register(dto);
+    await this.auditLogRepository.writeAsPlatformIntoOrgChain(result.organisation.id, {
+      actorUserId: user.id,
+      action: 'organisation.registered',
+      subjectType: 'Organisation',
+      subjectId: result.organisation.id,
+      metadata: { hasFoundingAdmin: Boolean(dto.initialAdmin) },
+    });
+    return { ...result.organisation, foundingAdminTemporaryPassword: result.foundingAdminTemporaryPassword };
   }
 
   @Get(':orgId')

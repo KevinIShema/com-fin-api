@@ -22,7 +22,7 @@ export class JwtAccessStrategy extends PassportStrategy(Strategy, 'jwt-access') 
     return {
       id: payload.sub,
       memberships: payload.memberships,
-      staffOrg: payload.staffOrg,
+      staffOrgs: payload.staffOrgs,
       platformRole: payload.platformRole,
     };
   }

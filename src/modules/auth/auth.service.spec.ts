@@ -71,7 +71,7 @@ describe('AuthService', () => {
       loginHistoryRepository,
     );
 
-    organisationStaffLookupRepository.findForUser.mockResolvedValue(null);
+    organisationStaffLookupRepository.findForUser.mockResolvedValue([]);
     platformMembershipLookupRepository.findActiveRoleKeyForUser.mockResolvedValue(null);
     tokenService.signAccessToken.mockReturnValue('access-token');
     tokenService.signRefreshToken.mockReturnValue('refresh-token');
@@ -92,11 +92,11 @@ describe('AuthService', () => {
 
       expect(result.user).toBe(activeUser);
       expect(result.memberships).toEqual([]);
-      expect(result.staffOrg).toBeNull();
+      expect(result.staffOrgs).toEqual([]);
       expect(result.tokens).toEqual({ accessToken: 'access-token', refreshToken: 'refresh-token' });
       expect(result.activeOrgId).toBeNull();
       expect(result.expiresIn).toBe(900);
-      expect(tokenService.signAccessToken).toHaveBeenCalledWith('user-1', [], null, null);
+      expect(tokenService.signAccessToken).toHaveBeenCalledWith('user-1', [], [], null);
       expect(tokenService.signRefreshToken).toHaveBeenCalledWith('user-1', undefined);
     });
 
@@ -162,7 +162,7 @@ describe('AuthService', () => {
       expect(tokenService.signAccessToken).toHaveBeenCalledWith(
         'user-1',
         [{ orgId: 'org-1', membershipId: 'membership-1', roleKey: 'member' }],
-        null,
+        [],
         null,
       );
     });
@@ -171,16 +171,37 @@ describe('AuthService', () => {
       userRepository.findByEmailOrPhone.mockResolvedValue(activeUser);
       passwordService.verify.mockResolvedValue(true);
       membershipLookupRepository.findActiveMembershipsForUser.mockResolvedValue([membership]);
-      organisationStaffLookupRepository.findForUser.mockResolvedValue(staffOrg);
+      organisationStaffLookupRepository.findForUser.mockResolvedValue([staffOrg]);
 
       const result = await service.login({ identifier: 'jane@example.com', password: 'password123' });
 
-      expect(result.staffOrg).toEqual(staffOrg);
+      expect(result.staffOrgs).toEqual([staffOrg]);
       expect(result.memberships).toEqual([membership]);
       expect(tokenService.signAccessToken).toHaveBeenCalledWith(
         'user-1',
         [{ orgId: 'org-1', membershipId: 'membership-1', roleKey: 'member' }],
-        { orgId: 'org-2', staffId: 'staff-1', roleKey: 'treasurer' },
+        [{ orgId: 'org-2', staffId: 'staff-1', roleKey: 'treasurer' }],
+        null,
+      );
+    });
+
+    it('embeds multiple staff claims when the account is staff of several orgs at once', async () => {
+      const staffOrg2: ActiveStaffRecord = { staffId: 'staff-2', orgId: 'org-3', orgName: 'Huye Savers', roleKey: 'org_admin' };
+      userRepository.findByEmailOrPhone.mockResolvedValue(activeUser);
+      passwordService.verify.mockResolvedValue(true);
+      membershipLookupRepository.findActiveMembershipsForUser.mockResolvedValue([]);
+      organisationStaffLookupRepository.findForUser.mockResolvedValue([staffOrg, staffOrg2]);
+
+      const result = await service.login({ identifier: 'jane@example.com', password: 'password123' });
+
+      expect(result.staffOrgs).toEqual([staffOrg, staffOrg2]);
+      expect(tokenService.signAccessToken).toHaveBeenCalledWith(
+        'user-1',
+        [],
+        [
+          { orgId: 'org-2', staffId: 'staff-1', roleKey: 'treasurer' },
+          { orgId: 'org-3', staffId: 'staff-2', roleKey: 'org_admin' },
+        ],
         null,
       );
     });
@@ -194,7 +215,7 @@ describe('AuthService', () => {
       const result = await service.login({ identifier: 'jane@example.com', password: 'password123' });
 
       expect(result.platformRole).toBe('platform_admin');
-      expect(tokenService.signAccessToken).toHaveBeenCalledWith('user-1', [], null, 'platform_admin');
+      expect(tokenService.signAccessToken).toHaveBeenCalledWith('user-1', [], [], 'platform_admin');
     });
 
     it('rejects an unknown identifier', async () => {
@@ -227,7 +248,7 @@ describe('AuthService', () => {
       const staffUser = { ...activeUser, phone: '+250788000000' };
       userRepository.findByEmailOrPhone.mockResolvedValue(staffUser);
       passwordService.verify.mockResolvedValue(true);
-      organisationStaffLookupRepository.findForUser.mockResolvedValue(staffOrg);
+      organisationStaffLookupRepository.findForUser.mockResolvedValue([staffOrg]);
 
       await expect(
         service.login({ identifier: '+250788000000', password: 'password123' }),
@@ -296,7 +317,7 @@ describe('AuthService', () => {
       });
       userRepository.findById.mockResolvedValue(activeUser);
       membershipLookupRepository.findActiveMembershipsForUser.mockResolvedValue([]);
-      organisationStaffLookupRepository.findForUser.mockResolvedValue(staffOrg);
+      organisationStaffLookupRepository.findForUser.mockResolvedValue([staffOrg]);
 
       const result = await service.refresh('some-refresh-token');
 
@@ -334,7 +355,7 @@ describe('AuthService', () => {
 
     it('reissues tokens scoped to the selected org when it matches the staff assignment', async () => {
       membershipLookupRepository.findActiveMembership.mockResolvedValue(null);
-      organisationStaffLookupRepository.findForUser.mockResolvedValue(staffOrg);
+      organisationStaffLookupRepository.findForUser.mockResolvedValue([staffOrg]);
       userRepository.findById.mockResolvedValue(activeUser);
       membershipLookupRepository.findActiveMembershipsForUser.mockResolvedValue([]);
 
@@ -343,9 +364,22 @@ describe('AuthService', () => {
       expect(result.activeOrgId).toBe('org-2');
     });
 
+    it('selects whichever of several staff orgs matches, leaving the rest embedded in the token', async () => {
+      const staffOrg2: ActiveStaffRecord = { staffId: 'staff-2', orgId: 'org-3', orgName: 'Huye Savers', roleKey: 'org_admin' };
+      membershipLookupRepository.findActiveMembership.mockResolvedValue(null);
+      organisationStaffLookupRepository.findForUser.mockResolvedValue([staffOrg, staffOrg2]);
+      userRepository.findById.mockResolvedValue(activeUser);
+      membershipLookupRepository.findActiveMembershipsForUser.mockResolvedValue([]);
+
+      const result = await service.selectOrganisation('user-1', 'org-3');
+
+      expect(result.activeOrgId).toBe('org-3');
+      expect(result.staffOrgs).toEqual([staffOrg, staffOrg2]);
+    });
+
     it('throws when neither an active membership nor a matching staff assignment exists for that org', async () => {
       membershipLookupRepository.findActiveMembership.mockResolvedValue(null);
-      organisationStaffLookupRepository.findForUser.mockResolvedValue(null);
+      organisationStaffLookupRepository.findForUser.mockResolvedValue([]);
 
       await expect(service.selectOrganisation('user-1', 'org-2')).rejects.toThrow(NoActiveMembershipError);
     });

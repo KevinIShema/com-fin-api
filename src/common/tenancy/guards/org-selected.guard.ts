@@ -42,15 +42,15 @@ export class OrgSelectedGuard implements CanActivate {
     }
 
     // Two independent, orthogonal ways to be scoped to this org: a plain
-    // Membership (multi-org, com-fin-member-app), or the account's single
-    // OrganisationStaff assignment (com-fin-admin). A user could in principle
-    // match both for the SAME org (e.g. an org_admin who is also personally a
-    // saving member of their own group) — membership is checked first only
-    // because that was the original single-purpose path; either match is
-    // equally valid, so this is not a priority ordering that matters
-    // semantically, just which one happens to be resolved.
+    // Membership (multi-org, com-fin-member-app), or one of the account's
+    // (possibly several) OrganisationStaff assignments (com-fin-admin). A user
+    // could in principle match both for the SAME org (e.g. an org_admin who is
+    // also personally a saving member of their own group) — membership is
+    // checked first only because that was the original single-purpose path;
+    // either match is equally valid, so this is not a priority ordering that
+    // matters semantically, just which one happens to be resolved.
     const membership = request.user?.memberships?.find((m) => m.orgId === orgId);
-    const staffOrg = request.user?.staffOrg?.orgId === orgId ? request.user.staffOrg : null;
+    const staffOrg = request.user?.staffOrgs?.find((s) => s.orgId === orgId) ?? null;
     if (!membership && !staffOrg) {
       throw new ForbiddenException('You do not have an active membership or staff assignment in the selected organisation.');
     }

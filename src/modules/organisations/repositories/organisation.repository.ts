@@ -83,6 +83,46 @@ export class OrganisationRepository {
     return this.toRecord(row);
   }
 
+  /**
+   * Creates the organisation and its founding org_admin (User + OrganisationStaff)
+   * as a single platform_bypass transaction, so a failure partway through never
+   * leaves an orphaned pending organisation with no admin behind. The admin is
+   * either a brand-new account (`newUser`) or an existing one being attached as
+   * staff of this new org (`existingUserId`) — an account can be staff of any
+   * number of organisations at once, so attaching an existing user never
+   * collides with whatever else they're already staff of.
+   */
+  async createWithFoundingAdmin(
+    orgInput: { name: string; groupType: string; district: string; currency?: string; defaultLanguage?: string },
+    admin: { existingUserId: string } | { newUser: { fullName: string; email: string; phone: string | null; passwordHash: string } },
+    orgAdminRoleId: string,
+  ): Promise<OrganisationRecord> {
+    return this.platformBypass.$transaction(async (tx) => {
+      const row = await tx.organisation.create({
+        data: {
+          name: orgInput.name,
+          groupType: orgInput.groupType,
+          district: orgInput.district,
+          currency: orgInput.currency ?? 'RWF',
+          defaultLanguage: orgInput.defaultLanguage ?? 'rw',
+          status: 'pending',
+        },
+      });
+      const userId =
+        'existingUserId' in admin
+          ? admin.existingUserId
+          : (
+              await tx.user.create({
+                data: { fullName: admin.newUser.fullName, email: admin.newUser.email, phone: admin.newUser.phone, passwordHash: admin.newUser.passwordHash },
+              })
+            ).id;
+      await tx.organisationStaff.create({
+        data: { orgId: row.id, userId, roleId: orgAdminRoleId },
+      });
+      return this.toRecord(row);
+    });
+  }
+
   async update(
     orgId: string,
     input: Partial<{ name: string; district: string; defaultLanguage: string; termsAndConditions: string }>,

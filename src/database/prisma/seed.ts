@@ -189,6 +189,7 @@ const SEED_PENDING_ORG_NAME = 'Seed Pending Ibimina';
 const SEED_ACCOUNTS = {
   orgAdmin: { email: 'admin@gmail.com', fullName: 'Organisation Admin' },
   platformAdmin: { email: 'admin1@gmail.com', fullName: 'Platform Admin' },
+  platformAdmin2: { email: 'platform@gmail.com', fullName: 'Platform Admin' },
   member: { email: 'user@gmail.com', fullName: 'Test Member' },
 } as const;
 
@@ -238,8 +239,8 @@ async function seedTestAccounts(): Promise<void> {
     });
     orgAdminUserId = orgAdminUser.id;
     await tx.organisationStaff.upsert({
-      where: { userId: orgAdminUser.id },
-      update: { orgId, roleId: orgAdminRole.id, status: 'active' },
+      where: { orgId_userId: { orgId, userId: orgAdminUser.id } },
+      update: { roleId: orgAdminRole.id, status: 'active' },
       create: { orgId, userId: orgAdminUser.id, roleId: orgAdminRole.id },
     });
     console.log(`  Admin portal — org_admin: ${SEED_ACCOUNTS.orgAdmin.email} / ${SEED_PASSWORD}`);
@@ -290,22 +291,24 @@ async function seedTestAccounts(): Promise<void> {
   }
 
   const platformAdminRole = await prisma.role.findUniqueOrThrow({ where: { key: 'platform_admin' } });
-  const platformAdminUser = await prisma.user.upsert({
-    where: { email: SEED_ACCOUNTS.platformAdmin.email },
-    update: { passwordHash, preferredLanguage: 'en', fullName: SEED_ACCOUNTS.platformAdmin.fullName },
-    create: {
-      email: SEED_ACCOUNTS.platformAdmin.email,
-      passwordHash,
-      fullName: SEED_ACCOUNTS.platformAdmin.fullName,
-      preferredLanguage: 'en',
-    },
-  });
-  await prisma.platformMembership.upsert({
-    where: { userId: platformAdminUser.id },
-    update: { roleId: platformAdminRole.id, status: 'active' },
-    create: { userId: platformAdminUser.id, roleId: platformAdminRole.id },
-  });
-  console.log(`  Platform portal — platform_admin: ${SEED_ACCOUNTS.platformAdmin.email} / ${SEED_PASSWORD}`);
+  for (const account of [SEED_ACCOUNTS.platformAdmin, SEED_ACCOUNTS.platformAdmin2]) {
+    const platformAdminUser = await prisma.user.upsert({
+      where: { email: account.email },
+      update: { passwordHash, preferredLanguage: 'en', fullName: account.fullName },
+      create: {
+        email: account.email,
+        passwordHash,
+        fullName: account.fullName,
+        preferredLanguage: 'en',
+      },
+    });
+    await prisma.platformMembership.upsert({
+      where: { userId: platformAdminUser.id },
+      update: { roleId: platformAdminRole.id, status: 'active' },
+      create: { userId: platformAdminUser.id, roleId: platformAdminRole.id },
+    });
+    console.log(`  Platform portal — platform_admin: ${account.email} / ${SEED_PASSWORD}`);
+  }
 }
 
 /** Demo schedule, queue entry, and rotation-pool balance for exercising /rotation in dev. */

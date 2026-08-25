@@ -13,11 +13,12 @@ export interface MembershipClaim {
 }
 
 /**
- * A user's single organisation-staff assignment (org_admin/treasurer/
- * secretary), if any — deliberately singular, not an array: `organisation_staff.user_id`
- * is globally unique, so a given account is staff at at most one organisation.
- * Independent of `memberships` — the same account can hold a staff claim AND
- * separately appear in `memberships` (be a plain member somewhere too).
+ * One organisation-staff assignment (org_admin/treasurer/secretary). An
+ * account can hold any number of these at once — `organisation_staff` is
+ * unique per (org_id, user_id), the same shape as `membership` — so
+ * `staffOrgs` is an array, mirroring `memberships` above. Independent of
+ * `memberships`: the same account can hold staff claims AND separately appear
+ * in `memberships` (be a plain member somewhere too).
  */
 export interface StaffClaim {
   orgId: string;
@@ -28,7 +29,7 @@ export interface StaffClaim {
 export interface JwtAccessPayload {
   sub: string; // user id
   memberships: MembershipClaim[];
-  staffOrg: StaffClaim | null;
+  staffOrgs: StaffClaim[];
   /** The user's platform-scope role (platform_admin/support/compliance), if any. */
   platformRole: string | null;
   type: 'access';
@@ -46,14 +47,14 @@ export interface JwtRefreshPayload {
 export interface AuthenticatedUser {
   id: string;
   memberships: MembershipClaim[];
-  staffOrg: StaffClaim | null;
+  staffOrgs: StaffClaim[];
   platformRole: string | null;
 }
 
 /**
  * `membershipId` is the id of whichever row actually granted access to this
  * org for the current request — a `Membership` row when the match came from
- * `memberships`, or an `OrganisationStaff` row when it came from `staffOrg`.
+ * `memberships`, or an `OrganisationStaff` row when it came from `staffOrgs`.
  * Callers that need to tell those apart should check `roleKey` ('member' vs
  * org_admin/treasurer/secretary) rather than assuming the table.
  */

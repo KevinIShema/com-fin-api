@@ -1,10 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { PlatformBypassPrismaService } from '../../common/prisma/platform-bypass-prisma.service';
 import { PasswordService } from '../auth/password.service';
 import { UserRepository } from '../auth/repositories/user.repository';
 import { OrganisationRepository, type ListOrganisationsFilter } from './repositories/organisation.repository';
-import { FoundingAdminAlreadyExistsError, OrganisationAccessDeniedError, OrganisationNotFoundError } from './domain/organisation.errors';
+import { OrganisationAccessDeniedError, OrganisationNotFoundError } from './domain/organisation.errors';
 import type { OrganisationListItemRecord, OrganisationRecord } from './domain/organisation.types';
 
 export interface FoundingAdminInput {
@@ -33,7 +32,6 @@ export interface RegisterOrganisationResult {
 export class OrganisationsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly platformBypass: PlatformBypassPrismaService,
     private readonly organisationRepository: OrganisationRepository,
     private readonly userRepository: UserRepository,
     private readonly passwordService: PasswordService,
@@ -79,42 +77,50 @@ export class OrganisationsService {
    * tenant session at all, so it goes through the platform_bypass connection.
    */
   async register(input: RegisterOrganisationInput): Promise<RegisterOrganisationResult> {
-    const organisation = await this.organisationRepository.create({
-      name: input.name,
-      groupType: input.groupType,
-      district: input.district,
-      currency: input.currency,
-      defaultLanguage: input.defaultLanguage,
-    });
-
     if (!input.initialAdmin) {
+      const organisation = await this.organisationRepository.create({
+        name: input.name,
+        groupType: input.groupType,
+        district: input.district,
+        currency: input.currency,
+        defaultLanguage: input.defaultLanguage,
+      });
       return { organisation };
     }
 
     const { fullName, email, phone, initialPassword } = input.initialAdmin;
-    if (await this.userRepository.findByEmailOrPhone(email)) {
-      throw new FoundingAdminAlreadyExistsError();
-    }
-    if (phone && (await this.userRepository.findByEmailOrPhone(phone))) {
-      throw new FoundingAdminAlreadyExistsError();
+    const orgAdminRole = await this.prisma.role.findUniqueOrThrow({ where: { key: 'org_admin' } });
+    const orgData = { name: input.name, groupType: input.groupType, district: input.district, currency: input.currency, defaultLanguage: input.defaultLanguage };
+
+    // An account can be staff (org_admin/treasurer/secretary) of any number of
+    // organisations at once, so an email/phone that already has an account is
+    // no longer a blocker — that person is simply attached as the new org's
+    // founding admin instead of a new account being created for them. They
+    // keep signing in with their existing credentials; no temporary password
+    // is issued.
+    //
+    // The organisation row and the founding admin are created together in one
+    // transaction (see OrganisationRepository.createWithFoundingAdmin) — this
+    // used to create the organisation first and the admin afterward, so a
+    // failure partway through left an orphaned pending organisation with no
+    // admin behind.
+    const existingUser = phone
+      ? ((await this.userRepository.findByEmailOrPhone(email)) ?? (await this.userRepository.findByEmailOrPhone(phone)))
+      : await this.userRepository.findByEmailOrPhone(email);
+
+    if (existingUser) {
+      const organisation = await this.organisationRepository.createWithFoundingAdmin(orgData, { existingUserId: existingUser.id }, orgAdminRole.id);
+      return { organisation };
     }
 
     const temporaryPassword = initialPassword ?? this.passwordService.generateTemporaryPassword();
     const passwordHash = await this.passwordService.hash(temporaryPassword);
-    const orgAdminRole = await this.prisma.role.findUniqueOrThrow({ where: { key: 'org_admin' } });
 
-    // org_admin is organisation STAFF — organisation_staff, not membership. A
-    // brand-new user can never already hold a staff assignment elsewhere (the
-    // identifier-collision checks above already ruled out an existing account),
-    // so no additional uniqueness check is needed here.
-    await this.platformBypass.$transaction(async (tx) => {
-      const user = await tx.user.create({
-        data: { fullName, email, phone: phone ?? null, passwordHash },
-      });
-      await tx.organisationStaff.create({
-        data: { orgId: organisation.id, userId: user.id, roleId: orgAdminRole.id },
-      });
-    });
+    const organisation = await this.organisationRepository.createWithFoundingAdmin(
+      orgData,
+      { newUser: { fullName, email, phone: phone ?? null, passwordHash } },
+      orgAdminRole.id,
+    );
 
     return {
       organisation,

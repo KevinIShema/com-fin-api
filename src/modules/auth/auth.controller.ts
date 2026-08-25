@@ -233,7 +233,7 @@ export class AuthController {
     return {
       userId: user.id,
       memberships: user.memberships,
-      staffOrg: user.staffOrg,
+      staffOrgs: user.staffOrgs,
       platformRole: user.platformRole,
     };
   }
@@ -270,7 +270,7 @@ export class AuthController {
         preferredLanguage: result.user.preferredLanguage,
       },
       memberships: result.memberships,
-      staffOrg: result.staffOrg,
+      staffOrgs: result.staffOrgs,
       platformRole: result.platformRole,
       activeOrgId: result.activeOrgId,
     };

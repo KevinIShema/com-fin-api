@@ -35,10 +35,7 @@ export class InvalidRoleKeyError extends Error {
 
 export class StaffAlreadyAssignedElsewhereError extends Error {
   constructor() {
-    super(
-      'This account is already staff at another organisation — a person can only be staff at one organisation. ' +
-        'Use a different email to create a separate staff account there, or invite them as a plain member instead.',
-    );
+    super('This account is already an active staff member of this organisation.');
     this.name = 'StaffAlreadyAssignedElsewhereError';
   }
 }

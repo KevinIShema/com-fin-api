@@ -275,21 +275,17 @@ export class MembershipsService {
       if (!user.email) {
         throw new StaffEmailRequiredError();
       }
-      // Must check GLOBALLY, not on the request's own org-scoped `tx`: that
-      // transaction's RLS context only has app.current_org_id set to THIS org,
-      // so it cannot see a staff row belonging to a different org (the whole
-      // point of the check). withUserScope() sets app.current_user_id instead,
-      // which organisation_staff's RLS policy also permits — same mechanism
-      // OrganisationStaffLookupRepository uses at login. Without this, the
-      // conflict would only surface as a raw DB unique-constraint error (still
-      // safe, just an unhandled 500 instead of a clean 409).
-      const existingStaff = await this.tenantContext.withUserScope(user.id, (userScopedTx) =>
-        this.organisationStaffRepository.findByUserId(userScopedTx, user.id),
-      );
-      if (existingStaff) {
+      // An account can be staff at any number of different orgs at once (one
+      // row each), so the only conflict worth blocking is a duplicate ACTIVE
+      // row in THIS org — which the request's own org-scoped `tx` can already
+      // see (RLS permits org_id = current_org_id). attachOrReactivate then
+      // reuses a prior 'left' row for this (org, user) pair instead of
+      // colliding with it.
+      const existingHere = await this.organisationStaffRepository.findByOrgAndUser(tx, orgId, user.id);
+      if (existingHere?.status === 'active') {
         throw new StaffAlreadyAssignedElsewhereError();
       }
-      return this.organisationStaffRepository.create(tx, orgId, user.id, role.id);
+      return this.organisationStaffRepository.attachOrReactivate(tx, orgId, user.id, role.id);
     }
 
     const existingMembership = await this.membershipRepository.findByOrgAndUser(tx, orgId, user.id);
@@ -447,12 +443,8 @@ export class MembershipsService {
         throw new MembershipNotFoundError();
       }
       if (staffMoving) {
-        const existingStaffElsewhere = await this.organisationStaffRepository.findByUserId(tx, source.userId);
-        if (existingStaffElsewhere) {
-          throw new StaffAlreadyAssignedElsewhereError();
-        }
         await this.membershipRepository.updateStatus(tx, id, 'left');
-        return this.organisationStaffRepository.create(tx, toOrgId, source.userId, role.id);
+        return this.organisationStaffRepository.attachOrReactivate(tx, toOrgId, source.userId, role.id);
       }
       await this.membershipRepository.updateStatus(tx, id, 'left');
       return this.membershipRepository.reactivateOrCreate(tx, toOrgId, source.userId, role.id);

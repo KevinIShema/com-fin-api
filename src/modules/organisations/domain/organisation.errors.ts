@@ -18,10 +18,3 @@ export class OrganisationAccessDeniedError extends Error {
     this.name = 'OrganisationAccessDeniedError';
   }
 }
-
-export class FoundingAdminAlreadyExistsError extends Error {
-  constructor() {
-    super('An account with this email or phone already exists — use the memberships invite endpoint instead.');
-    this.name = 'FoundingAdminAlreadyExistsError';
-  }
-}

@@ -14,7 +14,7 @@ export class MembershipSummaryDto {
   roleKey!: string;
 }
 
-/** A user's single organisation-staff assignment, if any — see StaffClaim's doc comment. */
+/** One organisation-staff assignment — see StaffClaim's doc comment. An account can hold several, one per org. */
 export class StaffOrgSummaryDto {
   @ApiProperty({ format: 'uuid' })
   staffId!: string;
@@ -63,11 +63,10 @@ export class AuthResponseDto {
   memberships!: MembershipSummaryDto[];
 
   @ApiProperty({
-    type: StaffOrgSummaryDto,
-    nullable: true,
-    description: 'This account\'s single organisation-staff assignment (org_admin/treasurer/secretary), if any.',
+    type: [StaffOrgSummaryDto],
+    description: 'This account\'s organisation-staff assignments (org_admin/treasurer/secretary) — one per org, any number of orgs.',
   })
-  staffOrg!: StaffOrgSummaryDto | null;
+  staffOrgs!: StaffOrgSummaryDto[];
 
   @ApiProperty({ nullable: true, example: 'platform_admin' })
   platformRole!: string | null;

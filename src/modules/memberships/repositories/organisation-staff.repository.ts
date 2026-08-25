@@ -11,11 +11,9 @@ export interface ListStaffFilter {
 /**
  * Mirrors MembershipRepository's shape exactly (same method signatures, same
  * `tx`-passed-in pattern) so MembershipsService can treat "which table" as an
- * internal routing detail. The one structural difference: `organisation_staff.user_id`
- * is globally UNIQUE (enforced by the DB, independent of RLS — see the
- * migration's doc comment), so there is no per-org "list" pagination concern
- * here the way there conceptually could be for memberships; a given user can
- * only ever appear in at most one org's staff roster at all.
+ * internal routing detail. `organisation_staff` is unique per (org_id,
+ * user_id) — same shape as `membership` — so a given user can appear in any
+ * number of orgs' staff rosters, one row each.
  */
 @Injectable()
 export class OrganisationStaffRepository {
@@ -42,10 +40,19 @@ export class OrganisationStaffRepository {
     return row ? this.toSummary(row) : null;
   }
 
-  /** Global — a user can be staff at (at most) one org anywhere, so this doesn't take an orgId. */
-  async findByUserId(tx: Prisma.TransactionClient, userId: string): Promise<MembershipSummaryRecord | null> {
-    const row = await tx.organisationStaff.findUnique({
+  /** Every org this user is (or was) staff of — used for admin/support tooling, not as a blocking check. */
+  async findByUserId(tx: Prisma.TransactionClient, userId: string): Promise<MembershipSummaryRecord[]> {
+    const rows = await tx.organisationStaff.findMany({
       where: { userId },
+      include: { user: true, role: { select: { key: true } }, org: { select: { name: true } } },
+    });
+    return rows.map(this.toSummary);
+  }
+
+  /** This user's staff row in this specific org, if any (active or previously left). */
+  async findByOrgAndUser(tx: Prisma.TransactionClient, orgId: string, userId: string): Promise<MembershipSummaryRecord | null> {
+    const row = await tx.organisationStaff.findUnique({
+      where: { orgId_userId: { orgId, userId } },
       include: { user: true, role: { select: { key: true } }, org: { select: { name: true } } },
     });
     return row ? this.toSummary(row) : null;
@@ -54,6 +61,17 @@ export class OrganisationStaffRepository {
   async create(tx: Prisma.TransactionClient, orgId: string, userId: string, roleId: string): Promise<MembershipSummaryRecord> {
     const row = await tx.organisationStaff.create({
       data: { orgId, userId, roleId },
+      include: { user: true, role: { select: { key: true } }, org: { select: { name: true } } },
+    });
+    return this.toSummary(row);
+  }
+
+  /** Creates a fresh staff assignment, or reactivates a prior one for the same (org, user) pair — mirrors MembershipRepository.reactivateOrCreate. */
+  async attachOrReactivate(tx: Prisma.TransactionClient, orgId: string, userId: string, roleId: string): Promise<MembershipSummaryRecord> {
+    const row = await tx.organisationStaff.upsert({
+      where: { orgId_userId: { orgId, userId } },
+      update: { roleId, status: 'active', leftAt: null, joinedAt: new Date() },
+      create: { orgId, userId, roleId },
       include: { user: true, role: { select: { key: true } }, org: { select: { name: true } } },
     });
     return this.toSummary(row);
@@ -68,7 +86,7 @@ export class OrganisationStaffRepository {
     return this.toSummary(row);
   }
 
-  /** "Transfer" for staff is simpler than for members: there's only ever one row, so it just moves org/role in place. */
+  /** Moves this one staff row (identified by id) to a different org/role in place — the other orgs this user staffs, if any, are untouched. */
   async moveOrgAndRole(
     tx: Prisma.TransactionClient,
     staffId: string,

@@ -21,10 +21,10 @@ export class TokenService {
   signAccessToken(
     userId: string,
     memberships: MembershipClaim[],
-    staffOrg: StaffClaim | null,
+    staffOrgs: StaffClaim[],
     platformRole: string | null,
   ): string {
-    const payload: JwtAccessPayload = { sub: userId, memberships, staffOrg, platformRole, type: 'access' };
+    const payload: JwtAccessPayload = { sub: userId, memberships, staffOrgs, platformRole, type: 'access' };
     return this.jwtService.sign(payload);
   }
 
