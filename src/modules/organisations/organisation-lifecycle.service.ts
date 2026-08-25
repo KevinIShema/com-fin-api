@@ -41,6 +41,12 @@ export class OrganisationLifecycleService {
     return this.transition(orgId, 'archived', actorUserId, 'organisation.archived', null);
   }
 
+  /** Restores an archived org to 'active' — a distinct action name from `reactivate`
+   * (which only ever starts from 'suspended') so the audit trail can tell the two apart. */
+  async unarchive(orgId: string, actorUserId: string): Promise<OrganisationRecord> {
+    return this.transition(orgId, 'active', actorUserId, 'organisation.unarchived', null);
+  }
+
   private async transition(
     orgId: string,
     to: OrganisationStatus,

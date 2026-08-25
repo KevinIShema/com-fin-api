@@ -10,6 +10,7 @@ import { LoginHistoryRepository } from './repositories/login-history.repository'
 import {
   AccountAlreadyExistsError,
   AccountNotActiveError,
+  EmailOrPhoneAlreadyInUseError,
   InvalidCredentialsError,
   NoActiveMembershipError,
   StaffMustUseEmailError,
@@ -106,6 +107,45 @@ describe('AuthService', () => {
         service.register({ email: 'jane@example.com', password: 'password123', fullName: 'Jane' }),
       ).rejects.toThrow(AccountAlreadyExistsError);
       expect(userRepository.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('updateProfile', () => {
+    it('updates fullName without touching email/phone uniqueness checks', async () => {
+      userRepository.updateProfile.mockResolvedValue({ ...activeUser, fullName: 'Jane Mukamana' });
+
+      const result = await service.updateProfile('user-1', { fullName: 'Jane Mukamana' });
+
+      expect(userRepository.findByEmailOrPhone).not.toHaveBeenCalled();
+      expect(userRepository.updateProfile).toHaveBeenCalledWith('user-1', { fullName: 'Jane Mukamana' });
+      expect(result.fullName).toBe('Jane Mukamana');
+    });
+
+    it('allows keeping your own email unchanged', async () => {
+      userRepository.findByEmailOrPhone.mockResolvedValue(activeUser);
+      userRepository.updateProfile.mockResolvedValue(activeUser);
+
+      await service.updateProfile('user-1', { email: 'jane@example.com' });
+
+      expect(userRepository.updateProfile).toHaveBeenCalledWith('user-1', { email: 'jane@example.com' });
+    });
+
+    it('rejects an email already taken by a different account', async () => {
+      userRepository.findByEmailOrPhone.mockResolvedValue({ ...activeUser, id: 'user-2' });
+
+      await expect(service.updateProfile('user-1', { email: 'taken@example.com' })).rejects.toThrow(
+        EmailOrPhoneAlreadyInUseError,
+      );
+      expect(userRepository.updateProfile).not.toHaveBeenCalled();
+    });
+
+    it('rejects a phone already taken by a different account', async () => {
+      userRepository.findByEmailOrPhone.mockResolvedValue({ ...activeUser, id: 'user-2' });
+
+      await expect(service.updateProfile('user-1', { phone: '+250788111222' })).rejects.toThrow(
+        EmailOrPhoneAlreadyInUseError,
+      );
+      expect(userRepository.updateProfile).not.toHaveBeenCalled();
     });
   });
 

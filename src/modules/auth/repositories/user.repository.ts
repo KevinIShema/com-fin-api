@@ -65,6 +65,21 @@ export class UserRepository {
     await this.prisma.user.update({ where: { id: userId }, data: { passwordHash } });
   }
 
+  async updateProfile(
+    userId: string,
+    input: { fullName?: string; email?: string; phone?: string },
+  ): Promise<UserRecord> {
+    const row = await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        ...(input.fullName !== undefined ? { fullName: input.fullName } : {}),
+        ...(input.email !== undefined ? { email: input.email } : {}),
+        ...(input.phone !== undefined ? { phone: input.phone } : {}),
+      },
+    });
+    return this.toUserRecord(row);
+  }
+
   private toUserRecord(row: {
     id: string;
     email: string | null;

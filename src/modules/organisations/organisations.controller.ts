@@ -181,6 +181,18 @@ export class OrganisationsController {
     return this.runTransition(() => this.lifecycleService.archive(orgId, user.id));
   }
 
+  @Post(':orgId/unarchive')
+  @RequiresPlatformRole()
+  @SkipOrgContext()
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({ type: OrganisationResponseDto })
+  async unarchive(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+  ): Promise<OrganisationResponseDto> {
+    return this.runTransition(() => this.lifecycleService.unarchive(orgId, user.id));
+  }
+
   @Patch(':orgId/limits')
   @RequiresPlatformRole()
   @SkipOrgContext()

@@ -93,10 +93,25 @@ describe('OrganisationLifecycleService', () => {
     expect(auditLogRepository.writeAsPlatformIntoOrgChain).not.toHaveBeenCalled();
   });
 
-  it('rejects any transition out of archived (terminal state)', async () => {
+  it('unarchives an archived organisation back to active', async () => {
+    organisationRepository.findById.mockResolvedValue(orgWithStatus('archived'));
+    organisationRepository.updateStatus.mockResolvedValue(orgWithStatus('active'));
+
+    const result = await service.unarchive('org-1', 'staff-1');
+
+    expect(result.status).toBe('active');
+    expect(auditLogRepository.writeAsPlatformIntoOrgChain).toHaveBeenCalledWith(
+      'org-1',
+      expect.objectContaining({ actorUserId: 'staff-1', action: 'organisation.unarchived' }),
+    );
+  });
+
+  it('rejects suspending or archiving an already-archived organisation', async () => {
     organisationRepository.findById.mockResolvedValue(orgWithStatus('archived'));
 
-    await expect(service.reactivate('org-1', 'staff-1')).rejects.toThrow(InvalidOrganisationTransitionError);
+    await expect(service.suspend('org-1', 'staff-1', 'n/a')).rejects.toThrow(InvalidOrganisationTransitionError);
+    await expect(service.archive('org-1', 'staff-1')).rejects.toThrow(InvalidOrganisationTransitionError);
+    expect(organisationRepository.updateStatus).not.toHaveBeenCalled();
   });
 
   it('throws OrganisationNotFoundError for an unknown org id', async () => {

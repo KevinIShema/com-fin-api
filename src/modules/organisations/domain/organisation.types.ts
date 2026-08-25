@@ -36,5 +36,5 @@ export const ORGANISATION_TRANSITIONS: Record<OrganisationStatus, OrganisationSt
   pending: ['active', 'archived'],
   active: ['suspended', 'archived'],
   suspended: ['active', 'archived'],
-  archived: [],
+  archived: ['active'],
 };

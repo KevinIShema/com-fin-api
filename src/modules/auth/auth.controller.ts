@@ -28,10 +28,12 @@ import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { VerifyResetCodeDto } from './dto/verify-reset-code.dto';
 import { UpdateLanguageDto } from './dto/update-language.dto';
-import { AuthResponseDto, MembershipSummaryDto, SessionResponseDto } from './dto/auth-response.dto';
+import { UpdateProfileDto } from './dto/update-profile.dto';
+import { AuthResponseDto, MembershipSummaryDto, SessionResponseDto, UserSummaryDto } from './dto/auth-response.dto';
 import {
   AccountAlreadyExistsError,
   AccountNotActiveError,
+  EmailOrPhoneAlreadyInUseError,
   EmailOrPhoneRequiredError,
   InvalidCredentialsError,
   InvalidOrExpiredResetCodeError,
@@ -166,6 +168,29 @@ export class AuthController {
   async updateMyLanguage(@CurrentUser() user: AuthenticatedUser, @Body() dto: UpdateLanguageDto): Promise<UpdateLanguageDto> {
     await this.authService.updateOwnLanguage(user.id, dto.language);
     return dto;
+  }
+
+  // Self-service only, same as language above — no route takes a userId, so
+  // nobody but the account owner can edit their own name/email/phone.
+  @SkipOrgContext()
+  @Patch('me')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth('access-token')
+  @ApiOkResponse({ type: UserSummaryDto })
+  async updateProfile(@CurrentUser() user: AuthenticatedUser, @Body() dto: UpdateProfileDto): Promise<UserSummaryDto> {
+    try {
+      const updated = await this.authService.updateProfile(user.id, dto);
+      return {
+        id: updated.id,
+        email: updated.email,
+        phone: updated.phone,
+        fullName: updated.fullName,
+        preferredLanguage: updated.preferredLanguage,
+      };
+    } catch (err) {
+      if (err instanceof EmailOrPhoneAlreadyInUseError) throw new ConflictException(err.message, { cause: err });
+      throw err;
+    }
   }
 
   @SkipOrgContext()

@@ -40,6 +40,13 @@ export class StaffMustUseEmailError extends Error {
   }
 }
 
+export class EmailOrPhoneAlreadyInUseError extends Error {
+  constructor() {
+    super('This email or phone number is already in use by another account.');
+    this.name = 'EmailOrPhoneAlreadyInUseError';
+  }
+}
+
 export class InvalidOrExpiredResetCodeError extends Error {
   constructor() {
     // Deliberately generic — never reveals whether the identifier didn't

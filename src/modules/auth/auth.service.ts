@@ -9,6 +9,7 @@ import { TokenService } from './token.service';
 import {
   AccountAlreadyExistsError,
   AccountNotActiveError,
+  EmailOrPhoneAlreadyInUseError,
   EmailOrPhoneRequiredError,
   InvalidCredentialsError,
   NoActiveMembershipError,
@@ -161,6 +162,23 @@ export class AuthService {
   /** Self-service only — the caller can only ever change their own language, never anyone else's. */
   async updateOwnLanguage(userId: string, preferredLanguage: 'en' | 'rw'): Promise<void> {
     await this.userRepository.updatePreferredLanguage(userId, preferredLanguage);
+  }
+
+  /** Self-service profile edit — fullName/email/phone. Email/phone must stay
+   * unique account-wide, same constraint registration already enforces. */
+  async updateProfile(
+    userId: string,
+    input: { fullName?: string; email?: string; phone?: string },
+  ): Promise<UserRecord> {
+    if (input.email) {
+      const existing = await this.userRepository.findByEmailOrPhone(input.email);
+      if (existing && existing.id !== userId) throw new EmailOrPhoneAlreadyInUseError();
+    }
+    if (input.phone) {
+      const existing = await this.userRepository.findByEmailOrPhone(input.phone);
+      if (existing && existing.id !== userId) throw new EmailOrPhoneAlreadyInUseError();
+    }
+    return this.userRepository.updateProfile(userId, input);
   }
 
   private issueTokens(
