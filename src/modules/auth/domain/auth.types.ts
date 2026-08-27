@@ -1,5 +1,6 @@
 export interface UserRecord {
   id: string;
+  memberCode: string;
   email: string | null;
   phone: string | null;
   passwordHash: string;

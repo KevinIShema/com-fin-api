@@ -29,6 +29,7 @@ describe('AuthService', () => {
 
   const activeUser: UserRecord = {
     id: 'user-1',
+    memberCode: 'CF-JANE01',
     email: 'jane@example.com',
     phone: null,
     passwordHash: 'hashed',

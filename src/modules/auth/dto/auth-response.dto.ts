@@ -33,6 +33,9 @@ export class UserSummaryDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
 
+  @ApiProperty({ description: 'Short human-typeable code identifying this user, e.g. for an org admin to invite them by ID.', example: 'CF-7K3P9M' })
+  memberCode!: string;
+
   @ApiProperty({ nullable: true })
   email!: string | null;
 

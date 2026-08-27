@@ -11,6 +11,7 @@ datasource db {
 
 model User {
   id                            String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  memberCode                    String                   @unique @map("member_code")
   email                         String?                  @unique @db.Citext
   phone                         String?                  @unique
   passwordHash                  String                   @map("password_hash")
@@ -41,6 +42,8 @@ model User {
   memberMessagesResolved        MemberMessage[]          @relation("MemberMessageResolvedBy")
   enquiriesSubmitted            Enquiry[]                @relation("EnquirySubmittedBy")
   enquiryReplies                EnquiryReply[]           @relation("EnquiryReplyAuthor")
+  notificationsReceived         Notification[]
+  notificationDevices           NotificationDevice[]
 
   @@map("user")
 }
@@ -674,17 +677,23 @@ model LoanApplicationComment {
   @@map("loan_application_comment")
 }
 
+/// Either org-scoped (orgId+membershipId set, an ordinary member's device) or
+/// user-scoped (userId set, a registrant with no org yet) — never both. See
+/// NotificationsService/UserNotificationsService for the two registration paths.
 model NotificationDevice {
-  id            String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  orgId         String       @map("org_id") @db.Uuid
-  membershipId  String       @map("membership_id") @db.Uuid
-  expoPushToken String       @map("expo_push_token")
-  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt     DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  membership    Membership   @relation(fields: [membershipId], references: [id])
-  org           Organisation @relation(fields: [orgId], references: [id])
+  id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId         String?       @map("org_id") @db.Uuid
+  membershipId  String?       @map("membership_id") @db.Uuid
+  userId        String?       @map("user_id") @db.Uuid
+  expoPushToken String        @map("expo_push_token")
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  membership    Membership?   @relation(fields: [membershipId], references: [id])
+  org           Organisation? @relation(fields: [orgId], references: [id])
+  user          User?         @relation(fields: [userId], references: [id])
 
   @@unique([orgId, membershipId, expoPushToken])
+  @@unique([userId, expoPushToken])
   @@index([orgId, membershipId])
   @@map("notification_device")
 }
@@ -706,19 +715,27 @@ model NotificationPreference {
   @@map("notification_preference")
 }
 
+/// membershipId is set for an ordinary org-scoped notification; userId is set
+/// instead when the recipient has no membership yet (e.g. an invite-received
+/// notification, sent to someone who isn't a member of the inviting org) —
+/// orgId is always present either way, since every notification originates
+/// from a specific org. Never both membershipId and userId.
 model Notification {
-  id           String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  orgId        String       @map("org_id") @db.Uuid
-  membershipId String       @map("membership_id") @db.Uuid
+  id           String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId        String        @map("org_id") @db.Uuid
+  membershipId String?       @map("membership_id") @db.Uuid
+  userId       String?       @map("user_id") @db.Uuid
   category     String
   title        String
   body         String
-  readAt       DateTime?    @map("read_at") @db.Timestamptz(6)
-  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  membership   Membership   @relation(fields: [membershipId], references: [id])
-  org          Organisation @relation(fields: [orgId], references: [id])
+  readAt       DateTime?     @map("read_at") @db.Timestamptz(6)
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  membership   Membership?   @relation(fields: [membershipId], references: [id])
+  org          Organisation  @relation(fields: [orgId], references: [id])
+  user         User?         @relation(fields: [userId], references: [id])
 
   @@index([orgId, membershipId, createdAt])
+  @@index([userId, createdAt])
   @@map("notification")
 }
 

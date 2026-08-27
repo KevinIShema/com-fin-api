@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../common/prisma/prisma.service';
+import { generateMemberCode } from '../../../common/identity/member-code';
 import type { UserRecord } from '../domain/auth.types';
 
 /**
@@ -37,16 +39,36 @@ export class UserRepository {
     fullName: string;
     preferredLanguage?: 'en' | 'rw';
   }): Promise<UserRecord> {
-    const row = await this.prisma.user.create({
-      data: {
-        email: input.email ?? null,
-        phone: input.phone ?? null,
-        passwordHash: input.passwordHash,
-        fullName: input.fullName,
-        preferredLanguage: input.preferredLanguage ?? 'rw',
-      },
-    });
-    return this.toUserRecord(row);
+    // memberCode is generated randomly and independently of email/phone, so a
+    // collision (astronomically unlikely at 6 chars over a 32-char alphabet,
+    // but not impossible) is retried rather than allowed to fail registration.
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try {
+        const row = await this.prisma.user.create({
+          data: {
+            memberCode: generateMemberCode(),
+            email: input.email ?? null,
+            phone: input.phone ?? null,
+            passwordHash: input.passwordHash,
+            fullName: input.fullName,
+            preferredLanguage: input.preferredLanguage ?? 'rw',
+          },
+        });
+        return this.toUserRecord(row);
+      } catch (err) {
+        const isMemberCodeCollision =
+          err instanceof Prisma.PrismaClientKnownRequestError &&
+          err.code === 'P2002' &&
+          (err.meta?.target as string[] | undefined)?.includes('member_code');
+        if (!isMemberCodeCollision) throw err;
+      }
+    }
+    throw new Error('Failed to generate a unique member code after 5 attempts.');
+  }
+
+  async findByMemberCode(memberCode: string): Promise<UserRecord | null> {
+    const row = await this.prisma.user.findUnique({ where: { memberCode } });
+    return row ? this.toUserRecord(row) : null;
   }
 
   async updatePreferredLanguage(userId: string, language: 'en' | 'rw'): Promise<UserRecord | null> {
@@ -82,6 +104,7 @@ export class UserRepository {
 
   private toUserRecord(row: {
     id: string;
+    memberCode: string;
     email: string | null;
     phone: string | null;
     passwordHash: string;
@@ -93,6 +116,7 @@ export class UserRepository {
   }): UserRecord {
     return {
       id: row.id,
+      memberCode: row.memberCode,
       email: row.email,
       phone: row.phone,
       passwordHash: row.passwordHash,

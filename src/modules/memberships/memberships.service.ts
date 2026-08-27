@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { randomBytes, createHash } from 'node:crypto';
 import { PlatformBypassPrismaService } from '../../common/prisma/platform-bypass-prisma.service';
+import { generateMemberCode } from '../../common/identity/member-code';
 import { TenantContextService } from '../../common/tenancy/tenant-context.service';
 import { PasswordService } from '../auth/password.service';
 import { AccountService } from '../ledger/account.service';
@@ -232,6 +233,7 @@ export class MembershipsService {
 
     const user = await tx.user.create({
       data: {
+        memberCode: generateMemberCode(),
         fullName: input.fullName,
         email: input.email ?? null,
         phone: input.phone ?? null,
@@ -266,7 +268,12 @@ export class MembershipsService {
     const staff = isStaffRoleKey(roleKey);
     const role = await this.resolveRole(tx, roleKey);
 
-    const user = await tx.user.findFirst({ where: { OR: [{ email: identifier }, { phone: identifier }] } });
+    // identifier may be an email, phone, or the user's memberCode (their
+    // shareable unique system ID) — matched case-insensitively on memberCode
+    // since it's normally displayed/typed in uppercase but shouldn't be case-sensitive.
+    const user = await tx.user.findFirst({
+      where: { OR: [{ email: identifier }, { phone: identifier }, { memberCode: { equals: identifier, mode: 'insensitive' } }] },
+    });
     if (!user) {
       throw new MemberIdentifierNotFoundError();
     }

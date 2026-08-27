@@ -182,6 +182,7 @@ export class AuthController {
       const updated = await this.authService.updateProfile(user.id, dto);
       return {
         id: updated.id,
+        memberCode: updated.memberCode,
         email: updated.email,
         phone: updated.phone,
         fullName: updated.fullName,
@@ -264,6 +265,7 @@ export class AuthController {
       expiresIn: result.expiresIn,
       user: {
         id: result.user.id,
+        memberCode: result.user.memberCode,
         email: result.user.email,
         phone: result.user.phone,
         fullName: result.user.fullName,

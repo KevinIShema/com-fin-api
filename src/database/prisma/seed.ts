@@ -2,6 +2,7 @@
 import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
 import * as argon2 from 'argon2';
+import { generateMemberCode } from '../../common/identity/member-code';
 
 /**
  * Phase 1 seed: the EXACT role list from com-fin-docs (data-model/table-definitions.md)
@@ -76,7 +77,10 @@ const ROLE_PERMISSION_GRANTS: Record<(typeof ORG_ROLES)[number]['key'], string[]
   treasurer: [
     'organisation:read',
     'organisation_module:read',
+    'membership:create',
     'membership:read',
+    'membership_invite:create',
+    'membership_invite:read',
     'account:read',
     'transaction:create',
     'transaction:read',
@@ -125,7 +129,10 @@ const ROLE_PERMISSION_GRANTS: Record<(typeof ORG_ROLES)[number]['key'], string[]
   ],
   secretary: [
     'organisation:read',
+    'membership:create',
     'membership:read',
+    'membership_invite:create',
+    'membership_invite:read',
     'meeting:create',
     'meeting:read',
     'meeting:update',
@@ -231,6 +238,7 @@ async function seedTestAccounts(): Promise<void> {
       where: { email: SEED_ACCOUNTS.orgAdmin.email },
       update: { passwordHash, preferredLanguage: 'en', fullName: SEED_ACCOUNTS.orgAdmin.fullName },
       create: {
+        memberCode: generateMemberCode(),
         email: SEED_ACCOUNTS.orgAdmin.email,
         passwordHash,
         fullName: SEED_ACCOUNTS.orgAdmin.fullName,
@@ -249,6 +257,7 @@ async function seedTestAccounts(): Promise<void> {
       where: { email: SEED_ACCOUNTS.member.email },
       update: { passwordHash, preferredLanguage: 'en', fullName: SEED_ACCOUNTS.member.fullName },
       create: {
+        memberCode: generateMemberCode(),
         email: SEED_ACCOUNTS.member.email,
         passwordHash,
         fullName: SEED_ACCOUNTS.member.fullName,
@@ -296,6 +305,7 @@ async function seedTestAccounts(): Promise<void> {
       where: { email: account.email },
       update: { passwordHash, preferredLanguage: 'en', fullName: account.fullName },
       create: {
+        memberCode: generateMemberCode(),
         email: account.email,
         passwordHash,
         fullName: account.fullName,

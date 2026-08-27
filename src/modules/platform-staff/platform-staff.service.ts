@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { generateMemberCode } from '../../common/identity/member-code';
 import { PasswordService } from '../auth/password.service';
 import { UserRepository } from '../auth/repositories/user.repository';
 import { PlatformStaffRepository, type PlatformStaffMemberRecord } from './repositories/platform-staff.repository';
@@ -62,7 +63,7 @@ export class PlatformStaffService {
     const temporaryPassword = this.passwordService.generateTemporaryPassword();
     const passwordHash = await this.passwordService.hash(temporaryPassword);
     const user = await this.prisma.user.create({
-      data: { fullName, email: identifier, passwordHash },
+      data: { memberCode: generateMemberCode(), fullName, email: identifier, passwordHash },
     });
     const staffMember = await this.platformStaffRepository.grant(user.id, role.id);
     return { staffMember, temporaryPassword };

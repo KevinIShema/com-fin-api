@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../common/prisma/prisma.service';
 import { PlatformBypassPrismaService } from '../../../common/prisma/platform-bypass-prisma.service';
+import { generateMemberCode } from '../../../common/identity/member-code';
 import type { OrganisationListItemRecord, OrganisationRecord, OrganisationStatus } from '../domain/organisation.types';
 
 export interface ListOrganisationsFilter {
@@ -113,7 +114,13 @@ export class OrganisationRepository {
           ? admin.existingUserId
           : (
               await tx.user.create({
-                data: { fullName: admin.newUser.fullName, email: admin.newUser.email, phone: admin.newUser.phone, passwordHash: admin.newUser.passwordHash },
+                data: {
+                  memberCode: generateMemberCode(),
+                  fullName: admin.newUser.fullName,
+                  email: admin.newUser.email,
+                  phone: admin.newUser.phone,
+                  passwordHash: admin.newUser.passwordHash,
+                },
               })
             ).id;
       await tx.organisationStaff.create({
