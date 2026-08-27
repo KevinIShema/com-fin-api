@@ -53,10 +53,28 @@ export interface MaxLoanMultipleOfSavingsRule {
  */
 export type EligibilityRule = MinSavingsBalanceRule | MinMembershipDurationRule | MaxLoanMultipleOfSavingsRule;
 
+export interface LoanApprovalPolicy {
+  /**
+   * 'single'  — any one staff member with loan_application:update approves
+   *             and disburses in one step (the pre-committee-voting default).
+   * 'quorum'  — needs `threshold` approve votes before it can be disbursed.
+   * 'unanimous' — every eligible voter must approve.
+   */
+  mode: 'single' | 'quorum' | 'unanimous';
+  /** Approve votes required when mode = 'quorum'. Ignored otherwise. */
+  threshold: number;
+  /**
+   * When false (default), a loan cannot be disbursed if it would push
+   * organisation_cash below zero — see InsufficientOrgFundsError.
+   */
+  allowOverdraft: boolean;
+}
+
 export interface LoansModulePolicy {
   profitModel: 'flat_total';
   defaultInterestRate: number;
   defaultTermMonths: number;
+  approval: LoanApprovalPolicy;
   schedule: LoanInstallmentPolicy;
   enforcement: {
     collectionMode: PolicyEnforcementMode;

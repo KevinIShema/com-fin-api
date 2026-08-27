@@ -9,6 +9,7 @@ import { PolicyService } from '../policy/policy.service';
 import type { LoansModulePolicy } from '../policy/domain/policy.types';
 import {
   LoanApplicationNotFoundError,
+  InsufficientOrgFundsError,
   LoanApplicationNotPendingError,
   MemberAlreadyHasOutstandingLoanError,
   StaffCannotSubmitLoanApplicationError,
@@ -20,6 +21,7 @@ const defaultLoansPolicy: LoansModulePolicy = {
   profitModel: 'flat_total',
   defaultInterestRate: 0.05,
   defaultTermMonths: 12,
+  approval: { mode: 'single', threshold: 2, allowOverdraft: false },
   schedule: { frequency: 'monthly', graceDays: 7 },
   enforcement: { collectionMode: 'assess_auto_collect_manual', overdueActions: [] },
   eligibility: {
@@ -235,11 +237,18 @@ describe('LoanApplicationsService', () => {
   });
 
   describe('approve', () => {
+    /** member_loan balance 0 (no prior loan), organisation_cash comfortably funded. */
+    function mockHealthyBalances() {
+      accountService.getBalance.mockImplementation(async (_org, accountId) =>
+        accountId === cashAccount.id ? 500_000n : 0n,
+      );
+    }
+
     it('disburses via the ledger (debit member_loan, credit organisation_cash) and marks the application approved', async () => {
       repository.findById.mockResolvedValue(pendingApplication);
       accountService.ensureMemberLoanAccount.mockResolvedValue(loanAccount);
       accountService.ensureOrgLevelAccount.mockResolvedValue(cashAccount);
-      accountService.getBalance.mockResolvedValue(0n);
+      mockHealthyBalances();
       const posted: PostedTransaction = {
         id: 'txn-loan-1',
         orgId,
@@ -314,6 +323,52 @@ describe('LoanApplicationsService', () => {
 
       await expect(service.approve(orgId, treasurer, 'loan-1', 'idem-approve-2')).rejects.toThrow(MemberAlreadyHasOutstandingLoanError);
       expect(ledgerService.postTransaction).not.toHaveBeenCalled();
+    });
+
+    it('refuses to disburse a loan the organisation cannot fund (allowOverdraft = false)', async () => {
+      repository.findById.mockResolvedValue(pendingApplication);
+      accountService.ensureMemberLoanAccount.mockResolvedValue(loanAccount);
+      accountService.ensureOrgLevelAccount.mockResolvedValue(cashAccount);
+      // no prior loan, but org cash (10,000) < requested (50,000)
+      accountService.getBalance.mockImplementation(async (_org, accountId) =>
+        accountId === cashAccount.id ? 10_000n : 0n,
+      );
+
+      await expect(service.approve(orgId, treasurer, 'loan-1', 'idem-approve-3')).rejects.toThrow(InsufficientOrgFundsError);
+      expect(ledgerService.postTransaction).not.toHaveBeenCalled();
+    });
+
+    it('allows an under-funded disbursement when the policy opts into overdraft lending', async () => {
+      policyService.getLoansPolicy.mockResolvedValue({
+        ...defaultLoansPolicy,
+        approval: { ...defaultLoansPolicy.approval, allowOverdraft: true },
+      });
+      repository.findById.mockResolvedValue(pendingApplication);
+      accountService.ensureMemberLoanAccount.mockResolvedValue(loanAccount);
+      accountService.ensureOrgLevelAccount.mockResolvedValue(cashAccount);
+      accountService.getBalance.mockImplementation(async (_org, accountId) =>
+        accountId === cashAccount.id ? 10_000n : 0n,
+      );
+      ledgerService.postTransaction.mockResolvedValue({
+        id: 'txn-loan-2',
+        orgId,
+        transactionType: 'loan_disbursement',
+        description: null,
+        idempotencyKey: 'idem-approve-4',
+        initiatedBy: treasurer.userId,
+        occurredAt: new Date(),
+        legs: [],
+        replayed: false,
+      });
+      repository.markApproved.mockResolvedValue({
+        ...pendingApplication,
+        status: 'approved',
+        resultingTransactionId: 'txn-loan-2',
+      });
+
+      await service.approve(orgId, treasurer, 'loan-1', 'idem-approve-4');
+
+      expect(ledgerService.postTransaction).toHaveBeenCalled();
     });
   });
 

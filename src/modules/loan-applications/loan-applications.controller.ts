@@ -34,6 +34,7 @@ import {
   LoanApplicationSummaryResponseDto,
 } from './dto/loan-application.response.dto';
 import {
+  InsufficientOrgFundsError,
   LoanApplicationNotFoundError,
   LoanApplicationNotPendingError,
   MemberAlreadyHasOutstandingLoanError,
@@ -158,6 +159,7 @@ export class LoanApplicationsController {
       if (err instanceof LoanApplicationNotFoundError) throw new NotFoundException(err.message, { cause: err });
       if (err instanceof LoanApplicationNotPendingError) throw new ConflictException(err.message, { cause: err });
       if (err instanceof MemberAlreadyHasOutstandingLoanError) throw new ConflictException(err.message, { cause: err });
+      if (err instanceof InsufficientOrgFundsError) throw new ConflictException(err.message, { cause: err });
       if (err instanceof StaffCannotSubmitLoanApplicationError) throw new ForbiddenException(err.message, { cause: err });
       if (err instanceof MemberBlockedFromNewLoansError) throw new ForbiddenException(err.message, { cause: err });
       throw err;

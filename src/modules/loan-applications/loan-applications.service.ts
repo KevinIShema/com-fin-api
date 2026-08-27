@@ -7,6 +7,7 @@ import { PolicyService } from '../policy/policy.service';
 import { LoanApplicationRepository, type ListLoanApplicationsFilter } from './repositories/loan-application.repository';
 import { LoanApplicationCommentRepository } from './repositories/loan-application-comment.repository';
 import {
+  InsufficientOrgFundsError,
   LoanApplicationNotFoundError,
   LoanApplicationNotPendingError,
   MemberAlreadyHasOutstandingLoanError,
@@ -223,7 +224,8 @@ export class LoanApplicationsService {
       throw new LoanApplicationNotPendingError(application.status);
     }
 
-    const [loanAccount, cashAccount] = await Promise.all([
+    const [loansPolicy, loanAccount, cashAccount] = await Promise.all([
+      this.policyService.getLoansPolicy(orgId),
       this.accountService.ensureMemberLoanAccount(orgId, application.membershipId),
       this.accountService.ensureOrgLevelAccount(orgId, 'organisation_cash'),
     ]);
@@ -235,6 +237,16 @@ export class LoanApplicationsService {
     const outstandingBalance = await this.accountService.getBalance(orgId, loanAccount.id);
     if (outstandingBalance !== 0n) {
       throw new MemberAlreadyHasOutstandingLoanError();
+    }
+
+    // Solvency guard: a disbursement credits organisation_cash (debit-normal),
+    // so it lowers the org's cash balance. Refuse to take it negative unless
+    // the org has explicitly opted into overdraft lending.
+    if (!loansPolicy.approval.allowOverdraft) {
+      const orgCash = await this.accountService.getBalance(orgId, cashAccount.id);
+      if (orgCash < application.requestedAmount) {
+        throw new InsufficientOrgFundsError(orgCash, application.requestedAmount);
+      }
     }
 
     const posted = await this.ledgerService.postTransaction({
@@ -251,7 +263,6 @@ export class LoanApplicationsService {
 
     const updated = await this.repository.markApproved(id, caller.userId, posted.id, decisionReason);
 
-    const loansPolicy = await this.policyService.getLoansPolicy(orgId);
     const principal = bigintToSafeNumber(application.requestedAmount);
     const interestRate = application.interestRate ?? loansPolicy.defaultInterestRate;
     const termMonths = application.termMonths ?? loansPolicy.defaultTermMonths;

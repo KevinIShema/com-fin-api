@@ -55,3 +55,20 @@ export class StaffCannotSubmitLoanApplicationError extends Error {
     this.name = 'StaffCannotSubmitLoanApplicationError';
   }
 }
+
+/**
+ * Thrown when disbursing a loan would push organisation_cash below zero and
+ * the org's loans policy has `approval.allowOverdraft = false` (the default).
+ * organisation_cash is the net of verified contributions and repayments in,
+ * less prior disbursements out — i.e. the money the group actually holds.
+ */
+export class InsufficientOrgFundsError extends Error {
+  constructor(availableMinorUnits: bigint, requestedMinorUnits: bigint) {
+    super(
+      `The organisation does not have enough cash to disburse this loan ` +
+        `(available: ${availableMinorUnits}, requested: ${requestedMinorUnits}). ` +
+        `Enable "allow lending beyond available cash" in the loan rules to override.`,
+    );
+    this.name = 'InsufficientOrgFundsError';
+  }
+}
