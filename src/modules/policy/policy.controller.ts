@@ -41,7 +41,7 @@ export class PolicyController {
     @Body() dto: UpdateModuleConfigDto,
   ): Promise<MeetingsModulePolicy | LoansModulePolicy> {
     assertOrgMatch(orgId, tenant);
-    await this.policyService.updateModuleConfig(orgId, moduleKey, dto.config);
+    await this.policyService.updateModuleConfig(orgId, moduleKey, dto.config, { notifyMembers: dto.notifyMembers });
     if (moduleKey === 'meetings') return this.policyService.getMeetingsPolicy(orgId);
     if (moduleKey === 'loans') return this.policyService.getLoansPolicy(orgId);
     return this.policyService.getMeetingsPolicy(orgId);

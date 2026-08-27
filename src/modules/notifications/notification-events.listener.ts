@@ -24,6 +24,12 @@ export interface MeetingScheduledEvent {
   location: string | null;
 }
 
+export interface OrganisationMemberNoticeEvent {
+  orgId: string;
+  title: string;
+  body: string;
+}
+
 @Injectable()
 export class NotificationEventsListener {
   constructor(
@@ -69,5 +75,16 @@ export class NotificationEventsListener {
       'Upcoming meeting scheduled',
       `A meeting is scheduled for ${when}${location}.`,
     );
+  }
+
+  /**
+   * Fired only when an admin ticks "notify members" while saving an
+   * organisation-level change (terms, loan/meeting policy, settings). Rides
+   * the existing 'announcement' category so it honours the member's
+   * announcements preference and needs no new preference column.
+   */
+  @OnEvent(EVENT_NAMES.ORGANISATION_MEMBER_NOTICE)
+  async onOrganisationMemberNotice(event: OrganisationMemberNoticeEvent): Promise<void> {
+    await this.notificationsService.deliverToAllMembers(event.orgId, 'announcement', event.title, event.body);
   }
 }

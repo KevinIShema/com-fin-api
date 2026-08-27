@@ -111,7 +111,8 @@ export class OrganisationsController {
     @Body() dto: UpdateOrganisationDto,
   ): Promise<OrganisationResponseDto> {
     assertOrgMatch(orgId, tenant);
-    return this.organisationsService.update(orgId, dto);
+    const { notifyMembers, ...fields } = dto;
+    return this.organisationsService.update(orgId, fields, { notifyMembers });
   }
 
   @Post(':orgId/approve')

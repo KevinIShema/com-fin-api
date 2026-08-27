@@ -1,4 +1,7 @@
 import { Injectable } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { EVENT_NAMES } from '../../common/events/event-names.constants';
+import type { OrganisationMemberNoticeEvent } from '../notifications/notification-events.listener';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { PasswordService } from '../auth/password.service';
 import { UserRepository } from '../auth/repositories/user.repository';
@@ -35,6 +38,7 @@ export class OrganisationsService {
     private readonly organisationRepository: OrganisationRepository,
     private readonly userRepository: UserRepository,
     private readonly passwordService: PasswordService,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   list(filter: ListOrganisationsFilter): Promise<{ items: OrganisationListItemRecord[]; total: number }> {
@@ -59,11 +63,30 @@ export class OrganisationsService {
     return org;
   }
 
-  update(
+  async update(
     orgId: string,
     input: Partial<{ name: string; district: string; defaultLanguage: string; termsAndConditions: string }>,
+    options?: { notifyMembers?: boolean },
   ): Promise<OrganisationRecord> {
-    return this.organisationRepository.update(orgId, input);
+    const updated = await this.organisationRepository.update(orgId, input);
+
+    if (options?.notifyMembers) {
+      const changedTerms = input.termsAndConditions !== undefined;
+      const notice: OrganisationMemberNoticeEvent = changedTerms
+        ? {
+            orgId,
+            title: 'Terms & conditions updated',
+            body: "Your organisation's admins updated the terms & conditions.",
+          }
+        : {
+            orgId,
+            title: 'Organisation settings updated',
+            body: "Your organisation's admins updated its settings.",
+          };
+      this.eventEmitter.emit(EVENT_NAMES.ORGANISATION_MEMBER_NOTICE, notice);
+    }
+
+    return updated;
   }
 
   updateTenantLimits(orgId: string, input: { maxMembers?: number | null; maxMonthlyVolume?: number | null }): Promise<OrganisationRecord> {

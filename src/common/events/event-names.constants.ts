@@ -20,6 +20,8 @@ export const EVENT_NAMES = {
   PAYMENT_CLAIM_CONFIRMED: 'payment_claim.confirmed',
   PAYMENT_CLAIM_REJECTED: 'payment_claim.rejected',
   ORGANISATION_MODULE_ENABLED: 'organisation_module.enabled',
+  /** Admin opted in to notify members about an organisation-level change (terms, policy, settings). */
+  ORGANISATION_MEMBER_NOTICE: 'organisation.member_notice',
 } as const;
 
 export type EventName = (typeof EVENT_NAMES)[keyof typeof EVENT_NAMES];

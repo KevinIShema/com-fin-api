@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsIn, IsOptional, IsString } from 'class-validator';
+import { IsBoolean, IsIn, IsOptional, IsString } from 'class-validator';
 
 export class UpdateOrganisationDto {
   @ApiPropertyOptional()
@@ -21,4 +21,11 @@ export class UpdateOrganisationDto {
   @IsOptional()
   @IsString()
   termsAndConditions?: string;
+
+  @ApiPropertyOptional({
+    description: 'When true, send every member an announcement notification about this change (respects their announcements preference).',
+  })
+  @IsOptional()
+  @IsBoolean()
+  notifyMembers?: boolean;
 }
