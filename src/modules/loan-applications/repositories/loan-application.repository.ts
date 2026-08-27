@@ -7,6 +7,8 @@ export interface ListLoanApplicationsFilter {
   /** Set when the caller is a member — restricts the list to their own applications. */
   membershipId?: string;
   status?: string;
+  /** Set to the requesting officer's userId to show only under-review apps they haven't voted on. */
+  awaitingMyVoteUserId?: string;
   /** Free-text search on the applicant's name or the loan purpose. */
   q?: string;
   appliedAfter?: string;
@@ -34,6 +36,12 @@ export class LoanApplicationRepository {
       orgId,
       ...(filter.membershipId ? { membershipId: filter.membershipId } : {}),
       ...(filter.status ? { status: filter.status } : {}),
+      ...(filter.awaitingMyVoteUserId
+        ? {
+            status: { in: ['pending', 'under_review'] },
+            votes: { none: { voterUserId: filter.awaitingMyVoteUserId } },
+          }
+        : {}),
       ...(filter.q
         ? {
             OR: [

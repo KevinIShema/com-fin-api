@@ -128,11 +128,13 @@ export class LoanApplicationsService {
   async list(
     orgId: string,
     caller: CallerContext,
-    filter: Omit<ListLoanApplicationsFilter, 'membershipId'>,
+    filter: Omit<ListLoanApplicationsFilter, 'membershipId' | 'awaitingMyVoteUserId'> & { awaitingMyVote?: boolean },
   ): Promise<{ items: LoanApplicationView[]; total: number }> {
+    const { awaitingMyVote, ...rest } = filter;
     const { items, total } = await this.repository.list(orgId, {
-      ...filter,
+      ...rest,
       membershipId: caller.roleKey === 'member' ? caller.membershipId : undefined,
+      awaitingMyVoteUserId: awaitingMyVote && caller.roleKey !== 'member' ? caller.userId : undefined,
     });
     return { items: items.map(this.toView), total };
   }

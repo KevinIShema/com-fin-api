@@ -69,6 +69,7 @@ export class LoanApplicationsController {
       page,
       pageSize,
       status: query.status,
+      awaitingMyVote: query.awaitingMyVote,
       q: query.q,
       appliedAfter: query.appliedAfter,
       appliedBefore: query.appliedBefore,
