@@ -4,17 +4,25 @@ import { LedgerService } from '../ledger/ledger.service';
 import { bigintToSafeNumber } from '../../common/money/bigint-number';
 import { ObligationsService } from '../obligations/obligations.service';
 import { PolicyService } from '../policy/policy.service';
+import type { LoansModulePolicy } from '../policy/domain/policy.types';
 import { LoanApplicationRepository, type ListLoanApplicationsFilter } from './repositories/loan-application.repository';
 import { LoanApplicationCommentRepository } from './repositories/loan-application-comment.repository';
+import { LoanApplicationVoteRepository } from './repositories/loan-application-vote.repository';
 import {
   InsufficientOrgFundsError,
   LoanApplicationNotFoundError,
   LoanApplicationNotPendingError,
+  LoanNotAwaitingDisbursementError,
+  LoanVotingNotEnabledError,
   MemberAlreadyHasOutstandingLoanError,
   MemberBlockedFromNewLoansError,
   StaffCannotSubmitLoanApplicationError,
 } from './domain/loan-application.errors';
-import type { LoanApplicationCommentRecord, LoanApplicationRecord } from './domain/loan-application.types';
+import type {
+  LoanApplicationCommentRecord,
+  LoanApplicationRecord,
+  VoteDecision,
+} from './domain/loan-application.types';
 
 export interface CallerContext {
   userId: string;
@@ -38,12 +46,27 @@ export interface LoanApplicationView {
   interestRate: number | null;
   termMonths: number | null;
   status: string;
+  requiredApprovals: number | null;
+  eligibleVoterCount: number | null;
   decisionReason: string | null;
   reviewedBy: string | null;
   reviewedAt: Date | null;
   transactionId: string | null;
   createdAt: Date;
   updatedAt: Date;
+}
+
+export interface LoanVoteStateView {
+  mode: 'single' | 'quorum' | 'unanimous';
+  /** Approve votes needed to reach 'approved' — null until the first vote / for single mode. */
+  requiredApprovals: number | null;
+  eligibleVoterCount: number | null;
+  approvals: number;
+  rejections: number;
+  /** The requesting staff member's own current vote, if any. */
+  myVote: VoteDecision | null;
+  /** Per-voter detail — shown to staff only (borrowers see counts). */
+  voters: { voterUserId: string; decision: VoteDecision; note: string | null; at: Date }[];
 }
 
 export interface LoanApplicationDetailView extends LoanApplicationView {
@@ -55,6 +78,7 @@ export interface LoanApplicationDetailView extends LoanApplicationView {
     rejectedContributionsCount: number;
   };
   eligibility: LoanEligibilityView;
+  voteState: LoanVoteStateView;
 }
 
 export type EligibilitySignalType =
@@ -86,6 +110,7 @@ export class LoanApplicationsService {
   constructor(
     private readonly repository: LoanApplicationRepository,
     private readonly commentRepository: LoanApplicationCommentRepository,
+    private readonly voteRepository: LoanApplicationVoteRepository,
     private readonly accountService: AccountService,
     private readonly ledgerService: LedgerService,
     private readonly obligationsService: ObligationsService,
@@ -106,12 +131,41 @@ export class LoanApplicationsService {
 
   async get(orgId: string, caller: CallerContext, id: string): Promise<LoanApplicationDetailView> {
     const record = await this.findOwnedOrThrow(orgId, caller, id);
-    const [comments, creditSummary, eligibility] = await Promise.all([
+    const [comments, creditSummary, eligibility, voteState] = await Promise.all([
       this.commentRepository.listForApplication(orgId, id),
       this.buildCreditSummary(orgId, record.membershipId),
       this.getEligibility(orgId, record.membershipId),
+      this.buildVoteState(orgId, record, caller),
     ]);
-    return { ...this.toView(record), comments: comments.map(this.toCommentView), creditSummary, eligibility };
+    return {
+      ...this.toView(record),
+      comments: comments.map(this.toCommentView),
+      creditSummary,
+      eligibility,
+      voteState,
+    };
+  }
+
+  private async buildVoteState(
+    orgId: string,
+    record: LoanApplicationRecord,
+    caller: CallerContext,
+  ): Promise<LoanVoteStateView> {
+    const mode = (await this.policyService.getLoansPolicy(orgId)).approval.mode;
+    const isBorrower = caller.roleKey === 'member';
+    const votes = mode === 'single' ? [] : await this.voteRepository.listForApplication(orgId, record.id);
+    return {
+      mode,
+      requiredApprovals: record.requiredApprovals,
+      eligibleVoterCount: record.eligibleVoterCount,
+      approvals: votes.filter((v) => v.decision === 'approve').length,
+      rejections: votes.filter((v) => v.decision === 'reject').length,
+      myVote: votes.find((v) => v.voterUserId === caller.userId)?.decision ?? null,
+      // Borrowers see counts only, never who voted how.
+      voters: isBorrower
+        ? []
+        : votes.map((v) => ({ voterUserId: v.voterUserId, decision: v.decision, note: v.note, at: v.createdAt })),
+    };
   }
 
   /**
@@ -212,7 +266,17 @@ export class LoanApplicationsService {
    * has update:LoanApplication); no guarantor check, no automated credit-score
    * gate — the credit summary shown on GET :id is informational only.
    */
+  /**
+   * approval.mode = 'single': approve + disburse in one call (unchanged).
+   * approval.mode = 'quorum' | 'unanimous': records the caller's approve vote
+   * (see castVote); disbursement is a separate treasurer step.
+   */
   async approve(orgId: string, caller: CallerContext, id: string, idempotencyKey: string, decisionReason?: string): Promise<LoanApplicationView> {
+    const loansPolicy = await this.policyService.getLoansPolicy(orgId);
+    if (loansPolicy.approval.mode !== 'single') {
+      return this.castVote(orgId, caller, id, 'approve', decisionReason ?? null);
+    }
+
     const application = await this.findOwnedOrThrow(orgId, caller, id);
     if (application.status !== 'pending') {
       // Same reasoning as PendingContributionsService.verify(): a same-key
@@ -224,8 +288,94 @@ export class LoanApplicationsService {
       throw new LoanApplicationNotPendingError(application.status);
     }
 
-    const [loansPolicy, loanAccount, cashAccount] = await Promise.all([
-      this.policyService.getLoansPolicy(orgId),
+    return this.disburseLoan(orgId, application, loansPolicy, caller.userId, idempotencyKey, {
+      status: 'approved',
+      decisionReason,
+    });
+  }
+
+  /**
+   * Committee vote (quorum/unanimous). Records or updates the caller's vote
+   * and, if a threshold is now met, transitions the application:
+   *   approvals ≥ requiredApprovals  → 'approved' (awaiting disbursement)
+   *   rejections ≥ requiredApprovals → 'rejected'
+   * The electorate size and required count are snapshotted on the first vote.
+   */
+  async castVote(
+    orgId: string,
+    caller: CallerContext,
+    id: string,
+    decision: VoteDecision,
+    note: string | null,
+  ): Promise<LoanApplicationView> {
+    const loansPolicy = await this.policyService.getLoansPolicy(orgId);
+    if (loansPolicy.approval.mode === 'single') {
+      throw new LoanVotingNotEnabledError();
+    }
+
+    const application = await this.findOwnedOrThrow(orgId, caller, id);
+    if (application.status !== 'pending' && application.status !== 'under_review') {
+      throw new LoanApplicationNotPendingError(application.status);
+    }
+
+    let requiredApprovals = application.requiredApprovals;
+    if (requiredApprovals === null) {
+      const eligibleVoterCount = Math.max(1, await this.repository.countActiveStaff(orgId));
+      requiredApprovals =
+        loansPolicy.approval.mode === 'unanimous'
+          ? eligibleVoterCount
+          : Math.min(Math.max(1, loansPolicy.approval.threshold), eligibleVoterCount);
+      await this.repository.snapshotVoterRequirements(id, requiredApprovals, eligibleVoterCount);
+    }
+
+    await this.voteRepository.upsert(orgId, id, caller.userId, decision, note);
+    const tally = await this.voteRepository.tally(orgId, id);
+
+    if (tally.approvals >= requiredApprovals) {
+      const updated = await this.repository.setStatus(id, 'approved', { reviewedByUserId: caller.userId });
+      return this.toView(updated);
+    }
+    if (tally.rejections >= requiredApprovals) {
+      const updated = await this.repository.setStatus(id, 'rejected', {
+        reviewedByUserId: caller.userId,
+        decisionReason: note ?? 'Declined by the loan committee.',
+      });
+      return this.toView(updated);
+    }
+
+    return this.toView(await this.findOwnedOrThrow(orgId, caller, id));
+  }
+
+  /**
+   * Treasurer step for committee-approved loans: posts the disbursement
+   * ledger transaction and creates the installment schedule. Only valid once
+   * the application has reached 'approved'.
+   */
+  async disburse(orgId: string, caller: CallerContext, id: string, idempotencyKey: string): Promise<LoanApplicationView> {
+    const application = await this.findOwnedOrThrow(orgId, caller, id);
+    if (application.status === 'disbursed') {
+      const existing = await this.ledgerService.findByIdempotencyKey(orgId, idempotencyKey);
+      if (existing && existing.id === application.resultingTransactionId) return this.toView(application);
+      throw new LoanApplicationNotPendingError(application.status);
+    }
+    if (application.status !== 'approved') {
+      throw new LoanNotAwaitingDisbursementError(application.status);
+    }
+
+    const loansPolicy = await this.policyService.getLoansPolicy(orgId);
+    return this.disburseLoan(orgId, application, loansPolicy, caller.userId, idempotencyKey, { status: 'disbursed' });
+  }
+
+  /** Shared disbursement mechanics for both the single-approver and committee paths. */
+  private async disburseLoan(
+    orgId: string,
+    application: LoanApplicationRecord,
+    loansPolicy: LoansModulePolicy,
+    callerUserId: string,
+    idempotencyKey: string,
+    opts: { status: 'approved' | 'disbursed'; decisionReason?: string },
+  ): Promise<LoanApplicationView> {
+    const [loanAccount, cashAccount] = await Promise.all([
       this.accountService.ensureMemberLoanAccount(orgId, application.membershipId),
       this.accountService.ensureOrgLevelAccount(orgId, 'organisation_cash'),
     ]);
@@ -254,14 +404,17 @@ export class LoanApplicationsService {
       transactionType: 'loan_disbursement',
       description: `Loan disbursed for application ${application.id}`,
       idempotencyKey,
-      initiatedBy: caller.userId,
+      initiatedBy: callerUserId,
       legs: [
         { accountId: loanAccount.id, direction: 'debit', amount: application.requestedAmount },
         { accountId: cashAccount.id, direction: 'credit', amount: application.requestedAmount },
       ],
     });
 
-    const updated = await this.repository.markApproved(id, caller.userId, posted.id, decisionReason);
+    const updated =
+      opts.status === 'approved'
+        ? await this.repository.markApproved(application.id, callerUserId, posted.id, opts.decisionReason)
+        : await this.repository.setStatus(application.id, 'disbursed', { resultingTransactionId: posted.id });
 
     const principal = bigintToSafeNumber(application.requestedAmount);
     const interestRate = application.interestRate ?? loansPolicy.defaultInterestRate;
@@ -280,7 +433,10 @@ export class LoanApplicationsService {
 
   async reject(orgId: string, caller: CallerContext, id: string, decisionReason: string): Promise<LoanApplicationView> {
     const application = await this.findOwnedOrThrow(orgId, caller, id);
-    if (application.status !== 'pending') {
+    // A committee application can still be hard-rejected by staff with
+    // loan_application:update (org_admin/treasurer) — the stalemate escape
+    // hatch — right up until it's disbursed.
+    if (application.status !== 'pending' && application.status !== 'under_review') {
       throw new LoanApplicationNotPendingError(application.status);
     }
     const updated = await this.repository.markRejected(id, caller.userId, decisionReason);
@@ -322,6 +478,8 @@ export class LoanApplicationsService {
     interestRate: record.interestRate,
     termMonths: record.termMonths,
     status: record.status,
+    requiredApprovals: record.requiredApprovals,
+    eligibleVoterCount: record.eligibleVoterCount,
     decisionReason: record.decisionReason,
     reviewedBy: record.reviewedByUserId,
     reviewedAt: record.reviewedAt,

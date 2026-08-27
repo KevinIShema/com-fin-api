@@ -4,7 +4,9 @@ import type { MongoAbility } from '@casl/ability';
 // Transaction/LedgerEntry are hard-denied 'update'/'delete' for every role
 // (see CaslAbilityFactory's append-only rule), so reversal needs a distinct
 // grant that bypasses that blanket denial without weakening it.
-export type Action = 'create' | 'read' | 'update' | 'delete' | 'manage' | 'reverse';
+// 'vote' is its own action (loan committee approval), separate from 'update'
+// so a voter isn't implicitly granted disbursement (which stays 'update').
+export type Action = 'create' | 'read' | 'update' | 'delete' | 'manage' | 'reverse' | 'vote';
 
 export type Subject =
   | 'Organisation'

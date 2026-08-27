@@ -2,6 +2,7 @@ import { mock, MockProxy } from 'jest-mock-extended';
 import { LoanApplicationsService } from './loan-applications.service';
 import { LoanApplicationRepository } from './repositories/loan-application.repository';
 import { LoanApplicationCommentRepository } from './repositories/loan-application-comment.repository';
+import { LoanApplicationVoteRepository } from './repositories/loan-application-vote.repository';
 import { AccountService } from '../ledger/account.service';
 import { LedgerService } from '../ledger/ledger.service';
 import { ObligationsService } from '../obligations/obligations.service';
@@ -11,6 +12,8 @@ import {
   LoanApplicationNotFoundError,
   InsufficientOrgFundsError,
   LoanApplicationNotPendingError,
+  LoanNotAwaitingDisbursementError,
+  LoanVotingNotEnabledError,
   MemberAlreadyHasOutstandingLoanError,
   StaffCannotSubmitLoanApplicationError,
 } from './domain/loan-application.errors';
@@ -36,6 +39,7 @@ const defaultLoansPolicy: LoansModulePolicy = {
 describe('LoanApplicationsService', () => {
   let repository: MockProxy<LoanApplicationRepository>;
   let commentRepository: MockProxy<LoanApplicationCommentRepository>;
+  let voteRepository: MockProxy<LoanApplicationVoteRepository>;
   let accountService: MockProxy<AccountService>;
   let ledgerService: MockProxy<LedgerService>;
   let obligationsService: MockProxy<ObligationsService>;
@@ -59,6 +63,8 @@ describe('LoanApplicationsService', () => {
     decisionReason: null,
     reviewedByUserId: null,
     reviewedAt: null,
+    requiredApprovals: null,
+    eligibleVoterCount: null,
     resultingTransactionId: null,
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -86,6 +92,7 @@ describe('LoanApplicationsService', () => {
   beforeEach(() => {
     repository = mock<LoanApplicationRepository>();
     commentRepository = mock<LoanApplicationCommentRepository>();
+    voteRepository = mock<LoanApplicationVoteRepository>();
     accountService = mock<AccountService>();
     ledgerService = mock<LedgerService>();
     obligationsService = mock<ObligationsService>();
@@ -96,6 +103,7 @@ describe('LoanApplicationsService', () => {
     service = new LoanApplicationsService(
       repository,
       commentRepository,
+      voteRepository,
       accountService,
       ledgerService,
       obligationsService,
@@ -457,6 +465,76 @@ describe('LoanApplicationsService', () => {
         'min_savings_balance',
         'max_loan_multiple_of_savings',
       ]);
+    });
+  });
+
+  describe('committee voting', () => {
+    const quorumPolicy = {
+      ...defaultLoansPolicy,
+      approval: { mode: 'quorum' as const, threshold: 2, allowOverdraft: false },
+    };
+
+    it('castVote is rejected when the org uses single-approver mode', async () => {
+      await expect(service.castVote(orgId, treasurer, 'loan-1', 'approve', null)).rejects.toThrow(LoanVotingNotEnabledError);
+    });
+
+    it('approve() records a vote instead of disbursing when the org uses quorum mode', async () => {
+      policyService.getLoansPolicy.mockResolvedValue(quorumPolicy);
+      repository.findById.mockResolvedValue(pendingApplication);
+      repository.countActiveStaff.mockResolvedValue(3);
+      voteRepository.tally.mockResolvedValue({ approvals: 1, rejections: 0, total: 1 });
+
+      const result = await service.approve(orgId, treasurer, 'loan-1', 'idem-x', 'looks fine');
+
+      expect(repository.snapshotVoterRequirements).toHaveBeenCalledWith('loan-1', 2, 3);
+      expect(voteRepository.upsert).toHaveBeenCalledWith(orgId, 'loan-1', treasurer.userId, 'approve', 'looks fine');
+      expect(ledgerService.postTransaction).not.toHaveBeenCalled();
+      expect(result.status).toBe('pending');
+    });
+
+    it('flips the application to approved once the approval threshold is reached', async () => {
+      policyService.getLoansPolicy.mockResolvedValue(quorumPolicy);
+      repository.findById.mockResolvedValue({ ...pendingApplication, status: 'under_review', requiredApprovals: 2, eligibleVoterCount: 3 });
+      voteRepository.tally.mockResolvedValue({ approvals: 2, rejections: 0, total: 2 });
+      repository.setStatus.mockResolvedValue({ ...pendingApplication, status: 'approved' });
+
+      const result = await service.castVote(orgId, orgAdmin, 'loan-1', 'approve', null);
+
+      expect(repository.setStatus).toHaveBeenCalledWith('loan-1', 'approved', { reviewedByUserId: orgAdmin.userId });
+      expect(result.status).toBe('approved');
+    });
+
+    it('disburse() refuses an application that has not been approved', async () => {
+      repository.findById.mockResolvedValue({ ...pendingApplication, status: 'under_review' });
+
+      await expect(service.disburse(orgId, treasurer, 'loan-1', 'idem-d1')).rejects.toThrow(LoanNotAwaitingDisbursementError);
+      expect(ledgerService.postTransaction).not.toHaveBeenCalled();
+    });
+
+    it('disburse() posts the ledger transaction and marks the application disbursed', async () => {
+      policyService.getLoansPolicy.mockResolvedValue(quorumPolicy);
+      repository.findById.mockResolvedValue({ ...pendingApplication, status: 'approved' });
+      accountService.ensureMemberLoanAccount.mockResolvedValue(loanAccount);
+      accountService.ensureOrgLevelAccount.mockResolvedValue(cashAccount);
+      accountService.getBalance.mockImplementation(async (_org, accountId) => (accountId === cashAccount.id ? 500_000n : 0n));
+      ledgerService.postTransaction.mockResolvedValue({
+        id: 'txn-disb-1',
+        orgId,
+        transactionType: 'loan_disbursement',
+        description: null,
+        idempotencyKey: 'idem-d2',
+        initiatedBy: treasurer.userId,
+        occurredAt: new Date(),
+        legs: [],
+        replayed: false,
+      });
+      repository.setStatus.mockResolvedValue({ ...pendingApplication, status: 'disbursed', resultingTransactionId: 'txn-disb-1' });
+
+      const result = await service.disburse(orgId, treasurer, 'loan-1', 'idem-d2');
+
+      expect(ledgerService.postTransaction).toHaveBeenCalled();
+      expect(repository.setStatus).toHaveBeenCalledWith('loan-1', 'disbursed', { resultingTransactionId: 'txn-disb-1' });
+      expect(result.status).toBe('disbursed');
     });
   });
 });

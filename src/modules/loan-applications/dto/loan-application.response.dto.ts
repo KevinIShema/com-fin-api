@@ -22,8 +22,14 @@ export class LoanApplicationSummaryResponseDto {
   @ApiPropertyOptional({ nullable: true })
   termMonths!: number | null;
 
-  @ApiProperty({ enum: ['pending', 'approved', 'rejected'] })
+  @ApiProperty({ enum: ['pending', 'under_review', 'approved', 'disbursed', 'rejected', 'expired'] })
   status!: string;
+
+  @ApiPropertyOptional({ nullable: true, description: 'Approve votes needed to reach "approved" — set once a committee vote has started.' })
+  requiredApprovals!: number | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  eligibleVoterCount!: number | null;
 
   @ApiPropertyOptional({ nullable: true })
   decisionReason!: string | null;
@@ -122,6 +128,43 @@ export class LoanEligibilityResponseDto {
   maxRecommendedAmount!: number | null;
 }
 
+export class LoanVoterResponseDto {
+  @ApiProperty({ format: 'uuid' })
+  voterUserId!: string;
+
+  @ApiProperty({ enum: ['approve', 'reject'] })
+  decision!: string;
+
+  @ApiPropertyOptional({ nullable: true })
+  note!: string | null;
+
+  @ApiProperty()
+  at!: Date;
+}
+
+export class LoanVoteStateResponseDto {
+  @ApiProperty({ enum: ['single', 'quorum', 'unanimous'] })
+  mode!: string;
+
+  @ApiPropertyOptional({ nullable: true })
+  requiredApprovals!: number | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  eligibleVoterCount!: number | null;
+
+  @ApiProperty()
+  approvals!: number;
+
+  @ApiProperty()
+  rejections!: number;
+
+  @ApiPropertyOptional({ nullable: true, enum: ['approve', 'reject'], description: "The requesting staff member's own vote." })
+  myVote!: string | null;
+
+  @ApiProperty({ type: [LoanVoterResponseDto], description: 'Per-voter detail. Empty for borrowers — they see counts only.' })
+  voters!: LoanVoterResponseDto[];
+}
+
 export class LoanApplicationDetailResponseDto extends LoanApplicationSummaryResponseDto {
   @ApiProperty({ type: [LoanApplicationCommentResponseDto] })
   comments!: LoanApplicationCommentResponseDto[];
@@ -131,4 +174,7 @@ export class LoanApplicationDetailResponseDto extends LoanApplicationSummaryResp
 
   @ApiProperty({ type: LoanEligibilityResponseDto })
   eligibility!: LoanEligibilityResponseDto;
+
+  @ApiProperty({ type: LoanVoteStateResponseDto })
+  voteState!: LoanVoteStateResponseDto;
 }

@@ -44,8 +44,12 @@ export class MemberLoansService {
       }),
     ]);
 
-    const activeLoan = approvedApps.items.find((app) => app.status === 'approved') ?? null;
-    const pendingApp = approvedApps.items.find((app) => app.status === 'pending') ?? null;
+    // 'approved' = live loan in single-approver orgs; 'disbursed' = same in
+    // committee-voting orgs (where approval and disbursement are separate).
+    const activeLoan = approvedApps.items.find((app) => app.status === 'approved' || app.status === 'disbursed') ?? null;
+    // 'under_review' = a committee vote is in progress.
+    const pendingApp =
+      approvedApps.items.find((app) => app.status === 'pending' || app.status === 'under_review') ?? null;
     const outstandingBalance = bigintToSafeNumber(await this.accountService.getBalance(orgId, loanAccount.id));
 
     const installments = openObligations.items.filter((o) => o.obligationType === 'loan_installment');

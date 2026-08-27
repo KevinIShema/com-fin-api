@@ -6,11 +6,17 @@ import { LoanApplicationsController } from './loan-applications.controller';
 import { LoanApplicationsService } from './loan-applications.service';
 import { LoanApplicationRepository } from './repositories/loan-application.repository';
 import { LoanApplicationCommentRepository } from './repositories/loan-application-comment.repository';
+import { LoanApplicationVoteRepository } from './repositories/loan-application-vote.repository';
 
 @Module({
   imports: [LedgerModule, ObligationsModule, PolicyModule],
   controllers: [LoanApplicationsController],
-  providers: [LoanApplicationsService, LoanApplicationRepository, LoanApplicationCommentRepository],
+  providers: [
+    LoanApplicationsService,
+    LoanApplicationRepository,
+    LoanApplicationCommentRepository,
+    LoanApplicationVoteRepository,
+  ],
   exports: [LoanApplicationRepository, LoanApplicationsService],
 })
 export class LoanApplicationsModule {}

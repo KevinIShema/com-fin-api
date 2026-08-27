@@ -42,6 +42,8 @@ describe('MemberLoansService', () => {
       decisionReason: null,
       reviewedByUserId: null,
       reviewedAt: null,
+      requiredApprovals: null,
+      eligibleVoterCount: null,
       resultingTransactionId: null,
       createdAt: new Date(),
       updatedAt: new Date(),

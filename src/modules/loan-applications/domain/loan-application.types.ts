@@ -1,4 +1,12 @@
-export type LoanApplicationStatus = 'pending' | 'approved' | 'rejected';
+export type LoanApplicationStatus =
+  | 'pending'
+  | 'under_review'
+  | 'approved'
+  | 'disbursed'
+  | 'rejected'
+  | 'expired';
+
+export type VoteDecision = 'approve' | 'reject';
 
 export interface LoanApplicationRecord {
   id: string;
@@ -13,7 +21,22 @@ export interface LoanApplicationRecord {
   decisionReason: string | null;
   reviewedByUserId: string | null;
   reviewedAt: Date | null;
+  /** Snapshotted at first vote — approve votes needed to reach 'approved'. */
+  requiredApprovals: number | null;
+  /** Snapshotted at first vote — active staff eligible to vote at that moment. */
+  eligibleVoterCount: number | null;
   resultingTransactionId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface LoanApplicationVoteRecord {
+  id: string;
+  orgId: string;
+  applicationId: string;
+  voterUserId: string;
+  decision: VoteDecision;
+  note: string | null;
   createdAt: Date;
   updatedAt: Date;
 }

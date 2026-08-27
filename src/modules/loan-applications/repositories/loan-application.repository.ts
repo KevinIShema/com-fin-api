@@ -87,6 +87,13 @@ export class LoanApplicationRepository {
     return this.toRecord(row);
   }
 
+  /**
+   * Single-approver path: approval and disbursement in one write. Status
+   * stays 'approved' (not 'disbursed') for backward compatibility — every
+   * existing consumer treats 'approved' as "loan is live". 'disbursed' only
+   * appears in committee-voting orgs, where approval and disbursement are
+   * separate steps.
+   */
   async markApproved(id: string, reviewedByUserId: string, resultingTransactionId: string, decisionReason?: string): Promise<LoanApplicationRecord> {
     const tx = this.tenantContext.getClient();
     const row = await tx.loanApplication.update({
@@ -103,6 +110,39 @@ export class LoanApplicationRepository {
       data: { status: 'rejected', reviewedByUserId, reviewedAt: new Date(), decisionReason },
     });
     return this.toRecord(row);
+  }
+
+  async setStatus(
+    id: string,
+    status: string,
+    extra?: { reviewedByUserId?: string; decisionReason?: string; resultingTransactionId?: string },
+  ): Promise<LoanApplicationRecord> {
+    const tx = this.tenantContext.getClient();
+    const row = await tx.loanApplication.update({
+      where: { id },
+      data: {
+        status,
+        ...(extra?.reviewedByUserId ? { reviewedByUserId: extra.reviewedByUserId, reviewedAt: new Date() } : {}),
+        ...(extra?.decisionReason !== undefined ? { decisionReason: extra.decisionReason } : {}),
+        ...(extra?.resultingTransactionId ? { resultingTransactionId: extra.resultingTransactionId } : {}),
+      },
+    });
+    return this.toRecord(row);
+  }
+
+  /** Snapshot the voting requirements the first time a vote is cast. */
+  async snapshotVoterRequirements(id: string, requiredApprovals: number, eligibleVoterCount: number): Promise<void> {
+    const tx = this.tenantContext.getClient();
+    await tx.loanApplication.update({
+      where: { id },
+      data: { status: 'under_review', requiredApprovals, eligibleVoterCount },
+    });
+  }
+
+  /** Active staff for the org — the loan-committee electorate. */
+  async countActiveStaff(orgId: string): Promise<number> {
+    const tx = this.tenantContext.getClient();
+    return tx.organisationStaff.count({ where: { orgId, status: 'active' } });
   }
 
   /** For the credit summary shown to reviewers — see LoanApplicationsService.buildCreditSummary. */
@@ -129,6 +169,8 @@ export class LoanApplicationRepository {
     decisionReason: string | null;
     reviewedByUserId: string | null;
     reviewedAt: Date | null;
+    requiredApprovals: number | null;
+    eligibleVoterCount: number | null;
     resultingTransactionId: string | null;
     createdAt: Date;
     updatedAt: Date;
@@ -145,6 +187,8 @@ export class LoanApplicationRepository {
       decisionReason: row.decisionReason,
       reviewedByUserId: row.reviewedByUserId,
       reviewedAt: row.reviewedAt,
+      requiredApprovals: row.requiredApprovals,
+      eligibleVoterCount: row.eligibleVoterCount,
       resultingTransactionId: row.resultingTransactionId,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,

@@ -55,7 +55,7 @@ const ALL_SUBJECT_ACTIONS: Record<string, string[]> = {
   attendance: ['create', 'read', 'update'],
   receipt: ['create', 'read'],
   payment_claim: ['create', 'read', 'update'],
-  loan_application: ['create', 'read', 'update'],
+  loan_application: ['create', 'read', 'update', 'vote'],
   loan_repayment: ['create', 'read', 'update'],
   member_obligation: ['create', 'read', 'update'],
   member_message: ['create', 'read', 'update'],
@@ -110,9 +110,10 @@ const ROLE_PERMISSION_GRANTS: Record<(typeof ORG_ROLES)[number]['key'], string[]
     // officer-submitted loan path (LoanApplicationsService.create rejects any
     // non-member caller: a staff account's tenant membershipId is actually
     // its OrganisationStaff row, which the loan_application FK can't accept).
-    // Staff only review — comment/approve/reject.
+    // Staff only review — comment/vote/approve/reject/disburse.
     'loan_application:read',
     'loan_application:update',
+    'loan_application:vote',
     // Same reasoning as loan_application:create's absence, one line up —
     // repayments are member-submitted only.
     'loan_repayment:read',
@@ -143,6 +144,10 @@ const ROLE_PERMISSION_GRANTS: Record<(typeof ORG_ROLES)[number]['key'], string[]
     'group:read',
     'rotation_queue:read',
     'receipt:read',
+    // Secretary sits on the loan committee: can read and vote, but not
+    // disburse (that's loan_application:update — treasurer/org_admin).
+    'loan_application:read',
+    'loan_application:vote',
     'member_message:read',
     'member_message:update',
     'notification:read',

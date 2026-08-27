@@ -175,7 +175,10 @@ export class NotificationRepository {
   private toNotificationRecord(row: {
     id: string;
     orgId: string;
-    membershipId: string;
+    // Nullable since 20260826123000_user_scoped_notifications (user-scoped
+    // rows carry userId instead) — the member-facing repo only ever reads
+    // org+membership rows, so it's non-null in practice here.
+    membershipId: string | null;
     category: string;
     title: string;
     body: string;
@@ -185,7 +188,7 @@ export class NotificationRepository {
     return {
       id: row.id,
       orgId: row.orgId,
-      membershipId: row.membershipId,
+      membershipId: row.membershipId ?? '',
       category: row.category as NotificationCategory,
       title: row.title,
       body: row.body,

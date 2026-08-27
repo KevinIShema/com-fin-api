@@ -62,6 +62,22 @@ export class StaffCannotSubmitLoanApplicationError extends Error {
  * organisation_cash is the net of verified contributions and repayments in,
  * less prior disbursements out — i.e. the money the group actually holds.
  */
+/** castVote() called on an org whose approval.mode is 'single' (no voting). */
+export class LoanVotingNotEnabledError extends Error {
+  constructor() {
+    super('This organisation approves loans with a single approver, not committee votes.');
+    this.name = 'LoanVotingNotEnabledError';
+  }
+}
+
+/** disburse() called before the application reached 'approved'. */
+export class LoanNotAwaitingDisbursementError extends Error {
+  constructor(status: string) {
+    super(`This loan application is "${status}" — it can only be disbursed once the committee has approved it.`);
+    this.name = 'LoanNotAwaitingDisbursementError';
+  }
+}
+
 export class InsufficientOrgFundsError extends Error {
   constructor(availableMinorUnits: bigint, requestedMinorUnits: bigint) {
     super(

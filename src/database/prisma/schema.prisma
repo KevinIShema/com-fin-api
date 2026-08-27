@@ -23,6 +23,7 @@ model User {
   auditLogEntries               AuditLog[]               @relation("AuditActor")
   loanApplicationComments       LoanApplicationComment[]
   loanApplicationsReviewed      LoanApplication[]        @relation("LoanApplicationReviewedBy")
+  loanApplicationVotes          LoanApplicationVote[]
   loginHistoryEntries           LoginHistory[]
   memberships                   Membership[]
   invitesSent                   MembershipInvite[]       @relation("InviteInvitedBy")
@@ -70,6 +71,7 @@ model Organisation {
   ledgerEntries           LedgerEntry[]
   loanApplicationComments LoanApplicationComment[]
   loanApplications        LoanApplication[]
+  loanApplicationVotes    LoanApplicationVote[]
   meetings                Meeting[]
   memberships             Membership[]
   membershipInvites       MembershipInvite[]
@@ -581,14 +583,22 @@ model LoanApplication {
   interestRate           Decimal?                 @map("interest_rate") @db.Decimal(5, 2)
   termMonths             Int?                     @map("term_months")
   purpose                String
+  // pending → under_review → approved → disbursed | rejected | expired.
+  // Single-approver orgs (approval.mode = 'single') skip straight from
+  // pending to disbursed in one approve() call.
   status                 String                   @default("pending")
   decisionReason         String?                  @map("decision_reason")
   reviewedByUserId       String?                  @map("reviewed_by_user_id") @db.Uuid
   reviewedAt             DateTime?                @map("reviewed_at") @db.Timestamptz(6)
+  // Snapshotted when the first vote is cast, so a voter joining or leaving
+  // mid-round doesn't move the goalposts.
+  requiredApprovals      Int?                     @map("required_approvals")
+  eligibleVoterCount     Int?                     @map("eligible_voter_count")
   resultingTransactionId String?                  @unique @map("resulting_transaction_id") @db.Uuid
   createdAt              DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt              DateTime                 @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   comments               LoanApplicationComment[]
+  votes                  LoanApplicationVote[]
   loanRepayments         LoanRepayment[]
   membership             Membership               @relation(fields: [membershipId], references: [id])
   org                    Organisation             @relation(fields: [orgId], references: [id])
@@ -597,6 +607,28 @@ model LoanApplication {
 
   @@index([orgId, status])
   @@map("loan_application")
+}
+
+/// One staff member's vote on a loan application (approval.mode = 'quorum' |
+/// 'unanimous'). Voters are organisation staff, identified by user id — they
+/// have OrganisationStaff rows, not Membership rows. One live vote per voter
+/// per application; re-voting updates the row.
+model LoanApplicationVote {
+  id            String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId         String          @map("org_id") @db.Uuid
+  applicationId String          @map("application_id") @db.Uuid
+  voterUserId   String          @map("voter_user_id") @db.Uuid
+  decision      String // 'approve' | 'reject'
+  note          String?
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  application   LoanApplication @relation(fields: [applicationId], references: [id])
+  org           Organisation    @relation(fields: [orgId], references: [id])
+  voter         User            @relation(fields: [voterUserId], references: [id])
+
+  @@unique([applicationId, voterUserId])
+  @@index([orgId, applicationId])
+  @@map("loan_application_vote")
 }
 
 model LoanRepayment {

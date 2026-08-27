@@ -25,6 +25,7 @@ import { LoanApplicationsService } from './loan-applications.service';
 import { CreateLoanApplicationDto } from './dto/create-loan-application.dto';
 import { AddLoanCommentDto } from './dto/add-loan-comment.dto';
 import { ApproveLoanApplicationDto } from './dto/approve-loan-application.dto';
+import { CastLoanVoteDto } from './dto/cast-loan-vote.dto';
 import { RejectLoanApplicationDto } from './dto/reject-loan-application.dto';
 import { ListLoanApplicationsQueryDto } from './dto/list-loan-applications.query.dto';
 import {
@@ -37,6 +38,8 @@ import {
   InsufficientOrgFundsError,
   LoanApplicationNotFoundError,
   LoanApplicationNotPendingError,
+  LoanNotAwaitingDisbursementError,
+  LoanVotingNotEnabledError,
   MemberAlreadyHasOutstandingLoanError,
   MemberBlockedFromNewLoansError,
   StaffCannotSubmitLoanApplicationError,
@@ -132,6 +135,40 @@ export class LoanApplicationsController {
     return this.runOrThrow(() => this.service.approve(orgId, this.callerOf(tenant, user), id, idempotencyKey, dto.decisionReason));
   }
 
+  @Post(':id/vote')
+  @HttpCode(HttpStatus.OK)
+  @RequiresPermission('vote', 'LoanApplication')
+  @Audited('loan_application.vote', 'LoanApplication')
+  @ApiOkResponse({ type: LoanApplicationSummaryResponseDto })
+  async vote(
+    @CurrentOrg() tenant: TenantRequestContext,
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CastLoanVoteDto,
+  ): Promise<LoanApplicationSummaryResponseDto> {
+    assertOrgMatch(orgId, tenant);
+    return this.runOrThrow(() =>
+      this.service.castVote(orgId, this.callerOf(tenant, user), id, dto.decision, dto.note ?? null),
+    );
+  }
+
+  @Post(':id/disburse')
+  @HttpCode(HttpStatus.OK)
+  @RequiresPermission('update', 'LoanApplication')
+  @Audited('loan_application.disburse', 'LoanApplication')
+  @ApiOkResponse({ type: LoanApplicationSummaryResponseDto })
+  async disburse(
+    @CurrentOrg() tenant: TenantRequestContext,
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @IdempotencyKey() idempotencyKey: string,
+  ): Promise<LoanApplicationSummaryResponseDto> {
+    assertOrgMatch(orgId, tenant);
+    return this.runOrThrow(() => this.service.disburse(orgId, this.callerOf(tenant, user), id, idempotencyKey));
+  }
+
   @Post(':id/reject')
   @HttpCode(HttpStatus.OK)
   @RequiresPermission('update', 'LoanApplication')
@@ -160,6 +197,8 @@ export class LoanApplicationsController {
       if (err instanceof LoanApplicationNotPendingError) throw new ConflictException(err.message, { cause: err });
       if (err instanceof MemberAlreadyHasOutstandingLoanError) throw new ConflictException(err.message, { cause: err });
       if (err instanceof InsufficientOrgFundsError) throw new ConflictException(err.message, { cause: err });
+      if (err instanceof LoanVotingNotEnabledError) throw new ConflictException(err.message, { cause: err });
+      if (err instanceof LoanNotAwaitingDisbursementError) throw new ConflictException(err.message, { cause: err });
       if (err instanceof StaffCannotSubmitLoanApplicationError) throw new ForbiddenException(err.message, { cause: err });
       if (err instanceof MemberBlockedFromNewLoansError) throw new ForbiddenException(err.message, { cause: err });
       throw err;
