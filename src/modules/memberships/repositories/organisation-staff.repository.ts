@@ -86,13 +86,36 @@ export class OrganisationStaffRepository {
     return this.toSummary(row);
   }
 
-  /** Moves this one staff row (identified by id) to a different org/role in place — the other orgs this user staffs, if any, are untouched. */
+  /**
+   * Moves this one staff row (identified by id) to a different org/role — the
+   * other orgs this user staffs, if any, are untouched. If the user already
+   * has a (possibly 'left') row at the target org, that row is reactivated in
+   * place and the source row is retired instead of moved: a plain in-place
+   * `orgId` update would otherwise collide with the target org's own
+   * (org_id, user_id) unique constraint and surface as a raw DB error.
+   */
   async moveOrgAndRole(
     tx: Prisma.TransactionClient,
     staffId: string,
     toOrgId: string,
     roleId: string,
   ): Promise<MembershipSummaryRecord> {
+    const source = await tx.organisationStaff.findUniqueOrThrow({ where: { id: staffId } });
+    const collidingTarget =
+      source.orgId === toOrgId
+        ? null
+        : await tx.organisationStaff.findUnique({ where: { orgId_userId: { orgId: toOrgId, userId: source.userId } } });
+
+    if (collidingTarget) {
+      await tx.organisationStaff.update({ where: { id: staffId }, data: { status: 'left', leftAt: new Date() } });
+      const row = await tx.organisationStaff.update({
+        where: { id: collidingTarget.id },
+        data: { roleId, status: 'active', leftAt: null, joinedAt: new Date() },
+        include: { user: true, role: { select: { key: true } }, org: { select: { name: true } } },
+      });
+      return this.toSummary(row);
+    }
+
     const row = await tx.organisationStaff.update({
       where: { id: staffId },
       data: { orgId: toOrgId, roleId, status: 'active', leftAt: null, joinedAt: new Date() },

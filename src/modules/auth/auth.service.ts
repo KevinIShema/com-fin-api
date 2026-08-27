@@ -53,7 +53,7 @@ export class AuthService {
     private readonly passwordService: PasswordService,
     private readonly tokenService: TokenService,
     private readonly loginHistoryRepository: LoginHistoryRepository,
-  ) { }
+  ) {}
 
   async register(input: RegisterInput): Promise<AuthResult> {
     if (!input.email && !input.phone) {

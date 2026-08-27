@@ -196,7 +196,7 @@ const SEED_PENDING_ORG_NAME = 'Seed Pending Ibimina';
 const SEED_ACCOUNTS = {
   orgAdmin: { email: 'admin@gmail.com', fullName: 'Organisation Admin' },
   platformAdmin: { email: 'admin1@gmail.com', fullName: 'Platform Admin' },
-  platformAdmin2: { email: 'platform@gmail.com', fullName: 'Platform Admin' },
+  platformAdmin2: { email: 'platform@gmail.com', fullName: 'Platform Admin Two' },
   member: { email: 'user@gmail.com', fullName: 'Test Member' },
 } as const;
 
