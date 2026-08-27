@@ -7,6 +7,7 @@ import { LoanApplicationsService } from './loan-applications.service';
 import { LoanApplicationRepository } from './repositories/loan-application.repository';
 import { LoanApplicationCommentRepository } from './repositories/loan-application-comment.repository';
 import { LoanApplicationVoteRepository } from './repositories/loan-application-vote.repository';
+import { LoanApplicationExpiryCron } from './loan-application-expiry.cron';
 
 @Module({
   imports: [LedgerModule, ObligationsModule, PolicyModule],
@@ -16,6 +17,7 @@ import { LoanApplicationVoteRepository } from './repositories/loan-application-v
     LoanApplicationRepository,
     LoanApplicationCommentRepository,
     LoanApplicationVoteRepository,
+    LoanApplicationExpiryCron,
   ],
   exports: [LoanApplicationRepository, LoanApplicationsService],
 })

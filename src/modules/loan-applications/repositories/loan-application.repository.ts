@@ -145,6 +145,27 @@ export class LoanApplicationRepository {
     return tx.organisationStaff.count({ where: { orgId, status: 'active' } });
   }
 
+  /**
+   * Auto-expire committee applications still un-decided past their cutoff.
+   * Returns the affected applications so the caller can notify each borrower.
+   */
+  async expireStaleApplications(
+    orgId: string,
+    submittedBefore: Date,
+  ): Promise<{ id: string; membershipId: string }[]> {
+    const tx = this.tenantContext.getClient();
+    const stale = await tx.loanApplication.findMany({
+      where: { orgId, status: { in: ['pending', 'under_review'] }, createdAt: { lt: submittedBefore } },
+      select: { id: true, membershipId: true },
+    });
+    if (stale.length === 0) return [];
+    await tx.loanApplication.updateMany({
+      where: { id: { in: stale.map((a) => a.id) } },
+      data: { status: 'expired', reviewedAt: new Date(), decisionReason: 'Expired without a decision.' },
+    });
+    return stale;
+  }
+
   /** For the credit summary shown to reviewers — see LoanApplicationsService.buildCreditSummary. */
   async findMembershipJoinedAt(membershipId: string): Promise<Date | null> {
     const tx = this.tenantContext.getClient();

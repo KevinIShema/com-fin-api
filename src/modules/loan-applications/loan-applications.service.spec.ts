@@ -1,4 +1,5 @@
 import { mock, MockProxy } from 'jest-mock-extended';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { LoanApplicationsService } from './loan-applications.service';
 import { LoanApplicationRepository } from './repositories/loan-application.repository';
 import { LoanApplicationCommentRepository } from './repositories/loan-application-comment.repository';
@@ -24,7 +25,7 @@ const defaultLoansPolicy: LoansModulePolicy = {
   profitModel: 'flat_total',
   defaultInterestRate: 0.05,
   defaultTermMonths: 12,
-  approval: { mode: 'single', threshold: 2, allowOverdraft: false },
+  approval: { mode: 'single', threshold: 2, allowOverdraft: false, expiresAfterDays: 14 },
   schedule: { frequency: 'monthly', graceDays: 7 },
   enforcement: { collectionMode: 'assess_auto_collect_manual', overdueActions: [] },
   eligibility: {
@@ -44,6 +45,7 @@ describe('LoanApplicationsService', () => {
   let ledgerService: MockProxy<LedgerService>;
   let obligationsService: MockProxy<ObligationsService>;
   let policyService: MockProxy<PolicyService>;
+  let eventEmitter: MockProxy<EventEmitter2>;
   let service: LoanApplicationsService;
 
   const orgId = 'org-1';
@@ -97,6 +99,7 @@ describe('LoanApplicationsService', () => {
     ledgerService = mock<LedgerService>();
     obligationsService = mock<ObligationsService>();
     policyService = mock<PolicyService>();
+    eventEmitter = mock<EventEmitter2>();
     policyService.getLoansPolicy.mockResolvedValue(defaultLoansPolicy);
     obligationsService.getMaxLoanOverdueDays.mockResolvedValue(0);
     obligationsService.createLoanInstallments.mockResolvedValue(0);
@@ -108,6 +111,7 @@ describe('LoanApplicationsService', () => {
       ledgerService,
       obligationsService,
       policyService,
+      eventEmitter,
     );
   });
 
@@ -471,7 +475,7 @@ describe('LoanApplicationsService', () => {
   describe('committee voting', () => {
     const quorumPolicy = {
       ...defaultLoansPolicy,
-      approval: { mode: 'quorum' as const, threshold: 2, allowOverdraft: false },
+      approval: { mode: 'quorum' as const, threshold: 2, allowOverdraft: false, expiresAfterDays: 14 },
     };
 
     it('castVote is rejected when the org uses single-approver mode', async () => {
@@ -502,6 +506,33 @@ describe('LoanApplicationsService', () => {
 
       expect(repository.setStatus).toHaveBeenCalledWith('loan-1', 'approved', { reviewedByUserId: orgAdmin.userId });
       expect(result.status).toBe('approved');
+      expect(eventEmitter.emit).toHaveBeenCalledWith(
+        'loan_application.outcome',
+        expect.objectContaining({ membershipId: 'membership-1', outcome: 'approved' }),
+      );
+    });
+
+    it('expireStaleApplicationsForOrg expires overdue committee applications and notifies each borrower', async () => {
+      policyService.getLoansPolicy.mockResolvedValue(quorumPolicy);
+      repository.expireStaleApplications.mockResolvedValue([
+        { id: 'loan-1', membershipId: 'membership-1' },
+        { id: 'loan-2', membershipId: 'membership-2' },
+      ]);
+
+      const count = await service.expireStaleApplicationsForOrg(orgId);
+
+      expect(count).toBe(2);
+      expect(eventEmitter.emit).toHaveBeenCalledWith(
+        'loan_application.outcome',
+        expect.objectContaining({ membershipId: 'membership-2', outcome: 'expired' }),
+      );
+    });
+
+    it('expireStaleApplicationsForOrg is a no-op for single-approver orgs', async () => {
+      policyService.getLoansPolicy.mockResolvedValue(defaultLoansPolicy);
+      const count = await service.expireStaleApplicationsForOrg(orgId);
+      expect(count).toBe(0);
+      expect(repository.expireStaleApplications).not.toHaveBeenCalled();
     });
 
     it('disburse() refuses an application that has not been approved', async () => {

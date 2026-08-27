@@ -1,4 +1,7 @@
 import { Injectable } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { EVENT_NAMES } from '../../common/events/event-names.constants';
+import type { LoanApplicationOutcomeEvent } from '../notifications/notification-events.listener';
 import { AccountService } from '../ledger/account.service';
 import { LedgerService } from '../ledger/ledger.service';
 import { bigintToSafeNumber } from '../../common/money/bigint-number';
@@ -115,7 +118,12 @@ export class LoanApplicationsService {
     private readonly ledgerService: LedgerService,
     private readonly obligationsService: ObligationsService,
     private readonly policyService: PolicyService,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
+
+  private emitOutcome(event: LoanApplicationOutcomeEvent): void {
+    this.eventEmitter.emit(EVENT_NAMES.LOAN_APPLICATION_OUTCOME, event);
+  }
 
   async list(
     orgId: string,
@@ -333,13 +341,16 @@ export class LoanApplicationsService {
 
     if (tally.approvals >= requiredApprovals) {
       const updated = await this.repository.setStatus(id, 'approved', { reviewedByUserId: caller.userId });
+      this.emitOutcome({ orgId, membershipId: application.membershipId, outcome: 'approved' });
       return this.toView(updated);
     }
     if (tally.rejections >= requiredApprovals) {
+      const reason = note ?? 'Declined by the loan committee.';
       const updated = await this.repository.setStatus(id, 'rejected', {
         reviewedByUserId: caller.userId,
-        decisionReason: note ?? 'Declined by the loan committee.',
+        decisionReason: reason,
       });
+      this.emitOutcome({ orgId, membershipId: application.membershipId, outcome: 'rejected', reason });
       return this.toView(updated);
     }
 
@@ -364,6 +375,23 @@ export class LoanApplicationsService {
 
     const loansPolicy = await this.policyService.getLoansPolicy(orgId);
     return this.disburseLoan(orgId, application, loansPolicy, caller.userId, idempotencyKey, { status: 'disbursed' });
+  }
+
+  /**
+   * Daily-cron entry point (also callable ad hoc): expire committee
+   * applications still un-decided past approval.expiresAfterDays and notify
+   * each borrower. No-op for single-approver orgs.
+   */
+  async expireStaleApplicationsForOrg(orgId: string): Promise<number> {
+    const { approval } = await this.policyService.getLoansPolicy(orgId);
+    if (approval.mode === 'single' || !approval.expiresAfterDays) return 0;
+
+    const cutoff = new Date(Date.now() - approval.expiresAfterDays * 24 * 60 * 60 * 1000);
+    const expired = await this.repository.expireStaleApplications(orgId, cutoff);
+    for (const app of expired) {
+      this.emitOutcome({ orgId, membershipId: app.membershipId, outcome: 'expired' });
+    }
+    return expired.length;
   }
 
   /** Shared disbursement mechanics for both the single-approver and committee paths. */
@@ -428,6 +456,7 @@ export class LoanApplicationsService {
       termMonths,
     );
 
+    this.emitOutcome({ orgId, membershipId: application.membershipId, outcome: 'disbursed', amount: principal });
     return this.toView(updated);
   }
 
@@ -440,6 +469,7 @@ export class LoanApplicationsService {
       throw new LoanApplicationNotPendingError(application.status);
     }
     const updated = await this.repository.markRejected(id, caller.userId, decisionReason);
+    this.emitOutcome({ orgId, membershipId: application.membershipId, outcome: 'rejected', reason: decisionReason });
     return this.toView(updated);
   }
 

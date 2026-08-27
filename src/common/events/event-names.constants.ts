@@ -22,6 +22,8 @@ export const EVENT_NAMES = {
   ORGANISATION_MODULE_ENABLED: 'organisation_module.enabled',
   /** Admin opted in to notify members about an organisation-level change (terms, policy, settings). */
   ORGANISATION_MEMBER_NOTICE: 'organisation.member_notice',
+  /** A loan application reached a terminal-ish outcome the borrower should hear about. */
+  LOAN_APPLICATION_OUTCOME: 'loan_application.outcome',
 } as const;
 
 export type EventName = (typeof EVENT_NAMES)[keyof typeof EVENT_NAMES];

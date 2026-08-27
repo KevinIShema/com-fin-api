@@ -30,6 +30,15 @@ export interface OrganisationMemberNoticeEvent {
   body: string;
 }
 
+export interface LoanApplicationOutcomeEvent {
+  orgId: string;
+  membershipId: string;
+  outcome: 'approved' | 'rejected' | 'disbursed' | 'expired';
+  /** Whole currency units — present for 'disbursed'. */
+  amount?: number;
+  reason?: string | null;
+}
+
 @Injectable()
 export class NotificationEventsListener {
   constructor(
@@ -86,5 +95,34 @@ export class NotificationEventsListener {
   @OnEvent(EVENT_NAMES.ORGANISATION_MEMBER_NOTICE)
   async onOrganisationMemberNotice(event: OrganisationMemberNoticeEvent): Promise<void> {
     await this.notificationsService.deliverToAllMembers(event.orgId, 'announcement', event.title, event.body);
+  }
+
+  @OnEvent(EVENT_NAMES.LOAN_APPLICATION_OUTCOME)
+  async onLoanApplicationOutcome(event: LoanApplicationOutcomeEvent): Promise<void> {
+    const [category, title, body] = ((): ['payment_confirmation' | 'announcement', string, string] => {
+      switch (event.outcome) {
+        case 'disbursed':
+          return [
+            'payment_confirmation',
+            'Loan disbursed',
+            `Your loan of ${(event.amount ?? 0).toLocaleString()} RWF has been disbursed.`,
+          ];
+        case 'approved':
+          return ['announcement', 'Loan approved', 'Your loan application was approved and is awaiting disbursement.'];
+        case 'rejected':
+          return [
+            'announcement',
+            'Loan application declined',
+            event.reason?.trim() ? `Your loan application was declined: ${event.reason}` : 'Your loan application was declined.',
+          ];
+        case 'expired':
+          return [
+            'announcement',
+            'Loan application expired',
+            'Your loan application expired without a decision. You can submit a new one.',
+          ];
+      }
+    })();
+    await this.notificationsService.deliver(event.orgId, event.membershipId, category, title, body);
   }
 }

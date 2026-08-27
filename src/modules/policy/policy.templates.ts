@@ -17,7 +17,7 @@ export const DEFAULT_LOANS_POLICY: LoansModulePolicy = {
   profitModel: 'flat_total',
   defaultInterestRate: 0.05,
   defaultTermMonths: 12,
-  approval: { mode: 'single', threshold: 2, allowOverdraft: false },
+  approval: { mode: 'single', threshold: 2, allowOverdraft: false, expiresAfterDays: 14 },
   schedule: { frequency: 'monthly', graceDays: 7 },
   enforcement: {
     collectionMode: 'assess_auto_collect_manual',

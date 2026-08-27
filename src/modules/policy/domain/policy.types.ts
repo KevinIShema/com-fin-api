@@ -68,6 +68,11 @@ export interface LoanApprovalPolicy {
    * organisation_cash below zero — see InsufficientOrgFundsError.
    */
   allowOverdraft: boolean;
+  /**
+   * A committee application still un-decided this many days after submission
+   * is auto-expired by the daily cron. Ignored for mode = 'single'.
+   */
+  expiresAfterDays: number;
 }
 
 export interface LoansModulePolicy {
