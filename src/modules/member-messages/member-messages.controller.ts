@@ -1,5 +1,5 @@
-import { Body, ConflictException, Controller, Get, HttpCode, HttpStatus, NotFoundException, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiOkResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, HttpCode, HttpStatus, NotFoundException, Param, ParseUUIDPipe, Post, Patch, Query } from '@nestjs/common';
+import { ApiBearerAuth, ApiCreatedResponse, ApiOkResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { CurrentOrg } from '../../common/tenancy/decorators/current-org.decorator';
 import { CurrentUser } from '../../common/auth/decorators/current-user.decorator';
 import { RequiresPermission } from '../../common/rbac/decorators/requires-permission.decorator';
@@ -7,10 +7,11 @@ import { Audited } from '../../common/audit/decorators/audited.decorator';
 import { assertOrgMatch } from '../../common/tenancy/assert-org-match';
 import type { AuthenticatedUser, TenantRequestContext } from '../../common/auth/jwt-payload.interface';
 import { MemberMessagesService } from './member-messages.service';
-import { ResolveMemberMessageDto } from './dto/resolve-member-message.dto';
+import { ReplyMemberMessageDto } from './dto/reply-member-message.dto';
+import { UpdateMemberMessageStatusDto } from './dto/update-member-message-status.dto';
 import { ListMemberMessagesQueryDto } from './dto/list-member-messages.query.dto';
 import { MemberMessageListResponseDto, MemberMessageResponseDto } from './dto/member-message.response.dto';
-import { MemberMessageNotFoundError, MemberMessageNotPendingError } from './domain/member-message.errors';
+import { MemberMessageNotFoundError } from './domain/member-message.errors';
 
 @ApiTags('member-messages')
 @ApiBearerAuth('access-token')
@@ -52,20 +53,35 @@ export class MemberMessagesController {
     return this.runOrThrow(() => this.service.get(orgId, this.callerOf(tenant, user), id));
   }
 
-  @Post(':id/resolve')
-  @HttpCode(HttpStatus.OK)
+  @Post(':id/replies')
   @RequiresPermission('update', 'MemberMessage')
-  @Audited('member_message.resolve', 'MemberMessage')
-  @ApiOkResponse({ type: MemberMessageResponseDto })
-  async resolve(
+  @Audited('member_message.reply', 'MemberMessage')
+  @ApiCreatedResponse({ type: MemberMessageResponseDto })
+  async reply(
     @CurrentOrg() tenant: TenantRequestContext,
     @CurrentUser() user: AuthenticatedUser,
     @Param('orgId', ParseUUIDPipe) orgId: string,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: ResolveMemberMessageDto,
+    @Body() dto: ReplyMemberMessageDto,
   ): Promise<MemberMessageResponseDto> {
     assertOrgMatch(orgId, tenant);
-    return this.runOrThrow(() => this.service.resolve(orgId, this.callerOf(tenant, user), id, dto.resolutionNote, dto.status));
+    return this.runOrThrow(() => this.service.replyAsStaff(orgId, this.callerOf(tenant, user), id, dto.message));
+  }
+
+  @Patch(':id/status')
+  @HttpCode(HttpStatus.OK)
+  @RequiresPermission('update', 'MemberMessage')
+  @Audited('member_message.status_update', 'MemberMessage')
+  @ApiOkResponse({ type: MemberMessageResponseDto })
+  async updateStatus(
+    @CurrentOrg() tenant: TenantRequestContext,
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateMemberMessageStatusDto,
+  ): Promise<MemberMessageResponseDto> {
+    assertOrgMatch(orgId, tenant);
+    return this.runOrThrow(() => this.service.updateStatus(orgId, this.callerOf(tenant, user), id, dto.status));
   }
 
   private callerOf(tenant: TenantRequestContext, user: AuthenticatedUser) {
@@ -77,7 +93,6 @@ export class MemberMessagesController {
       return await fn();
     } catch (err) {
       if (err instanceof MemberMessageNotFoundError) throw new NotFoundException(err.message, { cause: err });
-      if (err instanceof MemberMessageNotPendingError) throw new ConflictException(err.message, { cause: err });
       throw err;
     }
   }

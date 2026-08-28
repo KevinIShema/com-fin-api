@@ -9,6 +9,7 @@ import type { AuthenticatedUser, TenantRequestContext } from '../../common/auth/
 import { assertMemberCaller } from './member-memberships.service';
 import { MemberMessagesService } from '../member-messages/member-messages.service';
 import { CreateMemberMessageDto } from '../member-messages/dto/create-member-message.dto';
+import { ReplyMemberMessageDto } from '../member-messages/dto/reply-member-message.dto';
 import { ListMemberMessagesQueryDto } from '../member-messages/dto/list-member-messages.query.dto';
 import { MemberMessageListResponseDto, MemberMessageResponseDto } from '../member-messages/dto/member-message.response.dto';
 import { MemberMessageNotFoundError } from '../member-messages/domain/member-message.errors';
@@ -80,5 +81,26 @@ export class MemberMessagesPortalController {
     assertOrgMatch(orgId, tenant);
     assertMemberCaller(tenant);
     return this.service.create(orgId, { userId: user.id, membershipId: tenant.membershipId, roleKey: tenant.roleKey }, dto);
+  }
+
+  @Post(':id/replies')
+  @RequiresPermission('create', 'MemberMessage')
+  @Audited('member_message.reply', 'MemberMessage')
+  @ApiCreatedResponse({ type: MemberMessageResponseDto })
+  async reply(
+    @CurrentOrg() tenant: TenantRequestContext,
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReplyMemberMessageDto,
+  ): Promise<MemberMessageResponseDto> {
+    assertOrgMatch(orgId, tenant);
+    assertMemberCaller(tenant);
+    try {
+      return await this.service.replyAsMember(orgId, { userId: user.id, membershipId: tenant.membershipId, roleKey: tenant.roleKey }, id, dto.message);
+    } catch (err) {
+      if (err instanceof MemberMessageNotFoundError) throw new NotFoundException(err.message, { cause: err });
+      throw err;
+    }
   }
 }

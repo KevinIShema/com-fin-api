@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { MemberMessageRepository, type ListMemberMessagesFilter } from './repositories/member-message.repository';
-import { MemberMessageNotFoundError, MemberMessageNotPendingError } from './domain/member-message.errors';
-import type { MemberMessageRecord } from './domain/member-message.types';
+import { MemberMessageNotFoundError } from './domain/member-message.errors';
+import type { MemberMessageListItemRecord, MemberMessageRecord, MemberMessageStatus } from './domain/member-message.types';
 
 export interface CallerContext {
   userId: string;
@@ -23,7 +23,7 @@ export class MemberMessagesService {
     orgId: string,
     caller: CallerContext,
     filter: Omit<ListMemberMessagesFilter, 'membershipId'>,
-  ): Promise<{ items: MemberMessageRecord[]; total: number }> {
+  ): Promise<{ items: MemberMessageListItemRecord[]; total: number }> {
     return this.repository.list(orgId, {
       ...filter,
       membershipId: caller.roleKey === 'member' ? caller.membershipId : undefined,
@@ -34,7 +34,7 @@ export class MemberMessagesService {
     return this.findOwnedOrThrow(orgId, caller, id);
   }
 
-  /** Member path — membershipId is never taken from the request body. */
+  /** Member path — membershipId is never taken from the request body. Starts the thread. */
   async create(orgId: string, caller: CallerContext, input: CreateMemberMessageInput): Promise<MemberMessageRecord> {
     return this.repository.create({
       orgId,
@@ -46,18 +46,22 @@ export class MemberMessagesService {
     });
   }
 
-  async resolve(
-    orgId: string,
-    caller: CallerContext,
-    id: string,
-    resolutionNote: string,
-    status: 'resolved' | 'dismissed' = 'resolved',
-  ): Promise<MemberMessageRecord> {
-    const message = await this.findOwnedOrThrow(orgId, caller, id);
-    if (message.status !== 'pending') {
-      throw new MemberMessageNotPendingError(message.status);
-    }
-    return this.repository.markResolved(id, caller.userId, resolutionNote, status);
+  /** The member follows up in their own thread. */
+  async replyAsMember(orgId: string, caller: CallerContext, id: string, message: string): Promise<MemberMessageRecord> {
+    await this.findOwnedOrThrow(orgId, caller, id);
+    return this.repository.addReply({ orgId, memberMessageId: id, authorUserId: caller.userId, isStaffReply: false, message });
+  }
+
+  /** Org staff replies — visible to every staff role that can see this thread, not just the resolver. */
+  async replyAsStaff(orgId: string, caller: CallerContext, id: string, message: string): Promise<MemberMessageRecord> {
+    await this.findOwnedOrThrow(orgId, caller, id);
+    return this.repository.addReply({ orgId, memberMessageId: id, authorUserId: caller.userId, isStaffReply: true, message });
+  }
+
+  /** Staff-only status change — the note now lives in the reply thread, not a separate free-text field. */
+  async updateStatus(orgId: string, caller: CallerContext, id: string, status: MemberMessageStatus): Promise<MemberMessageRecord> {
+    await this.findOwnedOrThrow(orgId, caller, id);
+    return this.repository.updateStatus(id, status, caller.userId);
   }
 
   /** A member can never see/act on another membership's message — 404s rather than 403s to avoid confirming existence. */

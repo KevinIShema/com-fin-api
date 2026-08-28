@@ -40,6 +40,7 @@ model User {
   transactionReversalsInitiated TransactionReversal[]    @relation("TransactionReversalInitiatedBy")
   memberMessagesSubmitted       MemberMessage[]          @relation("MemberMessageSubmittedBy")
   memberMessagesResolved        MemberMessage[]          @relation("MemberMessageResolvedBy")
+  memberMessageReplies          MemberMessageReply[]     @relation("MemberMessageReplyAuthor")
   enquiriesSubmitted            Enquiry[]                @relation("EnquirySubmittedBy")
   enquiryReplies                EnquiryReply[]           @relation("EnquiryReplyAuthor")
   notificationsReceived         Notification[]
@@ -86,6 +87,7 @@ model Organisation {
   transactionReversals    TransactionReversal[]
   memberObligations       MemberObligation[]
   memberMessages          MemberMessage[]
+  memberMessageReplies    MemberMessageReply[]
   enquiries               Enquiry[]
   enquiryReplies          EnquiryReply[]
 
@@ -792,10 +794,30 @@ model MemberMessage {
   meeting           Meeting?     @relation(fields: [meetingId], references: [id])
   submittedByUser   User         @relation("MemberMessageSubmittedBy", fields: [submittedByUserId], references: [id])
   resolvedByUser    User?        @relation("MemberMessageResolvedBy", fields: [resolvedByUserId], references: [id])
+  replies           MemberMessageReply[]
 
   @@index([orgId, status])
   @@index([orgId, membershipId])
   @@map("member_message")
+}
+
+/// A reply in a member<->org-staff message thread — same denormalized-org_id
+/// RLS pattern as EnquiryReply, and the same is-staff flag to tell a staff
+/// reply apart from the member's own follow-up in the same thread.
+model MemberMessageReply {
+  id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId          String        @map("org_id") @db.Uuid
+  memberMessageId String       @map("member_message_id") @db.Uuid
+  authorUserId   String        @map("author_user_id") @db.Uuid
+  isStaffReply   Boolean       @default(false) @map("is_staff_reply")
+  message        String
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  org            Organisation  @relation(fields: [orgId], references: [id])
+  memberMessage  MemberMessage @relation(fields: [memberMessageId], references: [id])
+  authorUser     User          @relation("MemberMessageReplyAuthor", fields: [authorUserId], references: [id])
+
+  @@index([memberMessageId, createdAt])
+  @@map("member_message_reply")
 }
 
 /// A lightweight org-to-platform-staff message thread — deliberately NOT a

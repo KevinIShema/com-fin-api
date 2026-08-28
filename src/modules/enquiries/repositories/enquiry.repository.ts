@@ -59,6 +59,7 @@ export class EnquiryRepository {
           org: { select: { name: true } },
           submittedByUser: { select: { fullName: true } },
           _count: { select: { replies: true } },
+          replies: { orderBy: { createdAt: 'desc' as const }, take: 1, select: { isStaffReply: true } },
         },
       }),
       tx.enquiry.count({ where }),
@@ -74,6 +75,7 @@ export class EnquiryRepository {
         replyCount: row._count.replies,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
+        awaitingStaffReply: row.replies.length === 0 ? true : !row.replies[0].isStaffReply,
       })),
       total,
     };
@@ -115,6 +117,18 @@ export class EnquiryRepository {
   }
 
   private toRecord(row: EnquiryWithDetail): EnquiryRecord {
+    const replies = row.replies.map(
+      (reply): EnquiryReplyRecord => ({
+        id: reply.id,
+        enquiryId: reply.enquiryId,
+        authorUserId: reply.authorUserId,
+        authorName: reply.authorUser.fullName,
+        isStaffReply: reply.isStaffReply,
+        message: reply.message,
+        createdAt: reply.createdAt,
+      }),
+    );
+    const last = replies[replies.length - 1];
     return {
       id: row.id,
       orgId: row.orgId,
@@ -126,17 +140,8 @@ export class EnquiryRepository {
       status: row.status as EnquiryStatus,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
-      replies: row.replies.map(
-        (reply): EnquiryReplyRecord => ({
-          id: reply.id,
-          enquiryId: reply.enquiryId,
-          authorUserId: reply.authorUserId,
-          authorName: reply.authorUser.fullName,
-          isStaffReply: reply.isStaffReply,
-          message: reply.message,
-          createdAt: reply.createdAt,
-        }),
-      ),
+      replies,
+      awaitingStaffReply: !last ? true : !last.isStaffReply,
     };
   }
 }

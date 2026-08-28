@@ -53,6 +53,9 @@ export class EnquiryResponseDto {
 
   @ApiProperty({ type: [EnquiryReplyResponseDto] })
   replies!: EnquiryReplyResponseDto[];
+
+  @ApiProperty({ description: "True when the thread's most recent activity was from the org — the ball is in platform staff's court." })
+  awaitingStaffReply!: boolean;
 }
 
 export class EnquiryListItemResponseDto {
@@ -82,6 +85,9 @@ export class EnquiryListItemResponseDto {
 
   @ApiProperty()
   updatedAt!: Date;
+
+  @ApiProperty()
+  awaitingStaffReply!: boolean;
 }
 
 export class EnquiryListResponseDto {

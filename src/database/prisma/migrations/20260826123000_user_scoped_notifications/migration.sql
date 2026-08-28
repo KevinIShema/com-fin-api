@@ -5,6 +5,12 @@
 -- established org-OR-user RLS shape (20260817160500), NULLIF-guarded from
 -- the start this time rather than needing a follow-up fix.
 
+-- ALTER TABLE ADD CONSTRAINT below validates existing rows on these
+-- RLS-forced tables, which requires app.current_org_id to be set for the
+-- duration of this migration — same preamble every migration touching an
+-- already-RLS-forced table needs (see 20260817160500 and others).
+SELECT set_config('app.current_org_id', gen_random_uuid()::text, true);
+
 -- notification: org_id stays required (every notification still originates
 -- from a specific org); membership_id becomes optional, alongside a new
 -- optional user_id for the pre-membership case.

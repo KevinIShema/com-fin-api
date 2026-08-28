@@ -1,8 +1,8 @@
 import { mock, MockProxy } from 'jest-mock-extended';
 import { MemberMessagesService } from './member-messages.service';
 import { MemberMessageRepository } from './repositories/member-message.repository';
-import { MemberMessageNotFoundError, MemberMessageNotPendingError } from './domain/member-message.errors';
-import type { MemberMessageRecord } from './domain/member-message.types';
+import { MemberMessageNotFoundError } from './domain/member-message.errors';
+import type { MemberMessageListItemRecord, MemberMessageRecord } from './domain/member-message.types';
 
 describe('MemberMessagesService', () => {
   let repository: MockProxy<MemberMessageRepository>;
@@ -24,9 +24,15 @@ describe('MemberMessagesService', () => {
     submittedByUserId: 'user-member',
     resolvedByUserId: null,
     resolvedAt: null,
-    resolutionNote: null,
     createdAt: new Date(),
     updatedAt: new Date(),
+    replies: [],
+    awaitingStaffReply: true,
+  };
+
+  const pendingListItem: MemberMessageListItemRecord = {
+    ...pendingMessage,
+    replyCount: 0,
   };
 
   beforeEach(() => {
@@ -48,7 +54,7 @@ describe('MemberMessagesService', () => {
 
   describe('list', () => {
     it('scopes to the caller\'s own membershipId when the caller is a member', async () => {
-      repository.list.mockResolvedValue({ items: [pendingMessage], total: 1 });
+      repository.list.mockResolvedValue({ items: [pendingListItem], total: 1 });
 
       await service.list(orgId, member, { page: 1, pageSize: 20 });
 
@@ -56,7 +62,7 @@ describe('MemberMessagesService', () => {
     });
 
     it('does not scope by membershipId when the caller is staff', async () => {
-      repository.list.mockResolvedValue({ items: [pendingMessage], total: 1 });
+      repository.list.mockResolvedValue({ items: [pendingListItem], total: 1 });
 
       await service.list(orgId, secretary, { page: 1, pageSize: 20 });
 
@@ -80,21 +86,66 @@ describe('MemberMessagesService', () => {
     });
   });
 
-  describe('resolve', () => {
-    it('marks a pending message resolved with the given note', async () => {
+  describe('replyAsMember', () => {
+    it('appends a non-staff reply after confirming ownership', async () => {
       repository.findById.mockResolvedValue(pendingMessage);
-      repository.markResolved.mockResolvedValue({ ...pendingMessage, status: 'resolved', resolutionNote: 'Approved.' });
+      repository.addReply.mockResolvedValue({ ...pendingMessage, awaitingStaffReply: true });
 
-      const result = await service.resolve(orgId, secretary, 'message-1', 'Approved.');
+      await service.replyAsMember(orgId, member, 'message-1', 'Following up on this.');
 
-      expect(repository.markResolved).toHaveBeenCalledWith('message-1', secretary.userId, 'Approved.', 'resolved');
+      expect(repository.addReply).toHaveBeenCalledWith({
+        orgId,
+        memberMessageId: 'message-1',
+        authorUserId: member.userId,
+        isStaffReply: false,
+        message: 'Following up on this.',
+      });
+    });
+
+    it('404s when a member tries to reply to another membership\'s message', async () => {
+      repository.findById.mockResolvedValue(pendingMessage);
+
+      await expect(service.replyAsMember(orgId, otherMember, 'message-1', 'Not mine.')).rejects.toThrow(
+        MemberMessageNotFoundError,
+      );
+      expect(repository.addReply).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('replyAsStaff', () => {
+    it('appends a staff reply', async () => {
+      repository.findById.mockResolvedValue(pendingMessage);
+      repository.addReply.mockResolvedValue({ ...pendingMessage, awaitingStaffReply: false });
+
+      const result = await service.replyAsStaff(orgId, secretary, 'message-1', 'Approved — thanks for letting us know.');
+
+      expect(repository.addReply).toHaveBeenCalledWith({
+        orgId,
+        memberMessageId: 'message-1',
+        authorUserId: secretary.userId,
+        isStaffReply: true,
+        message: 'Approved — thanks for letting us know.',
+      });
+      expect(result.awaitingStaffReply).toBe(false);
+    });
+  });
+
+  describe('updateStatus', () => {
+    it('marks the message resolved, recording who and when', async () => {
+      repository.findById.mockResolvedValue(pendingMessage);
+      repository.updateStatus.mockResolvedValue({ ...pendingMessage, status: 'resolved', resolvedByUserId: secretary.userId });
+
+      const result = await service.updateStatus(orgId, secretary, 'message-1', 'resolved');
+
+      expect(repository.updateStatus).toHaveBeenCalledWith('message-1', 'resolved', secretary.userId);
       expect(result.status).toBe('resolved');
     });
 
-    it('rejects resolving a message that is already decided', async () => {
-      repository.findById.mockResolvedValue({ ...pendingMessage, status: 'resolved' });
+    it('404s when staff tries to change status of a message outside this org', async () => {
+      repository.findById.mockResolvedValue(null);
 
-      await expect(service.resolve(orgId, secretary, 'message-1', 'Too late.')).rejects.toThrow(MemberMessageNotPendingError);
+      await expect(service.updateStatus(orgId, secretary, 'missing', 'resolved')).rejects.toThrow(MemberMessageNotFoundError);
+      expect(repository.updateStatus).not.toHaveBeenCalled();
     });
   });
 });
