@@ -16,6 +16,8 @@ type Queryable = Pick<Prisma.TransactionClient, 'auditLog'> & {
   $executeRaw: Prisma.TransactionClient['$executeRaw'];
 };
 
+
+
 /**
  * The only writer of `audit_log` rows. Two paths, both append-only and
  * hash-chained, but on separate PER-CHAIN sequences (see schema.prisma AuditLog
