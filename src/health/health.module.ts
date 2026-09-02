@@ -7,4 +7,8 @@ import { PrismaModule } from '../common/prisma/prisma.module';
   imports: [TerminusModule, PrismaModule],
   controllers: [HealthController],
 })
+
+
+
+
 export class HealthModule {}
