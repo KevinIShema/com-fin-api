@@ -40,12 +40,19 @@ export class MailService {
       return null;
     }
 
-    this.transporter = nodemailer.createTransport({
-      host: mail.host,
-      port: mail.port,
-      secure: mail.secure || mail.port === 465,
-      auth: mail.user && mail.pass ? { user: mail.user, pass: mail.pass } : undefined,
-    });
+    if (mail.host.toLowerCase().includes('gmail') || mail.user.toLowerCase().endsWith('@gmail.com')) {
+      this.transporter = nodemailer.createTransport({
+        service: 'gmail',
+        auth: mail.user && mail.pass ? { user: mail.user, pass: mail.pass } : undefined,
+      });
+    } else {
+      this.transporter = nodemailer.createTransport({
+        host: mail.host,
+        port: mail.port,
+        secure: mail.secure || mail.port === 465,
+        auth: mail.user && mail.pass ? { user: mail.user, pass: mail.pass } : undefined,
+      });
+    }
 
     return this.transporter;
   }
