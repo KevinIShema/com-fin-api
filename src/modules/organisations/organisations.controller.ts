@@ -79,7 +79,12 @@ export class OrganisationsController {
       subjectId: result.organisation.id,
       metadata: { hasFoundingAdmin: Boolean(dto.initialAdmin) },
     });
-    return { ...result.organisation, foundingAdminTemporaryPassword: result.foundingAdminTemporaryPassword };
+    return {
+      ...result.organisation,
+      foundingAdminTemporaryPassword: result.foundingAdminTemporaryPassword,
+      inviteLink: result.inviteLink,
+      invitationEmail: result.invitationEmail,
+    };
   }
 
   @Get(':orgId')

@@ -14,6 +14,7 @@ import { TenancyModule } from './common/tenancy/tenancy.module';
 import { CommonAuthModule } from './common/auth/common-auth.module';
 import { RbacModule } from './common/rbac/rbac.module';
 import { AuditModule } from './common/audit/audit.module';
+import { MailModule } from './common/mail/mail.module';
 import { HealthModule } from './health/health.module';
 
 import { JwtAuthGuard } from './common/auth/guards/jwt-auth.guard';
@@ -47,6 +48,7 @@ import { V1Module } from './v1.module';
     CommonAuthModule,
     RbacModule,
     AuditModule,
+    MailModule,
     HealthModule,
 
     // --- Versioned API surface (see v1.module.ts) ---

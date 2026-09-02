@@ -62,4 +62,7 @@ export const validationSchema = Joi.object({
   SMTP_USER: Joi.string().allow('').default(''),
   SMTP_PASS: Joi.string().allow('').default(''),
   SMTP_FROM: Joi.string().allow('').default('Com-Fin <noreply@com-fin.local>'),
+
+  ADMIN_PORTAL_URL: Joi.string().uri().allow('').default('http://localhost:3000'),
+  PLATFORM_PORTAL_URL: Joi.string().uri().allow('').default('http://localhost:3001'),
 });

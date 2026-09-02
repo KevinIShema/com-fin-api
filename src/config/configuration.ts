@@ -47,6 +47,8 @@ export interface AppConfig {
     pass: string;
     from: string;
   };
+  adminPortalUrl: string;
+  platformPortalUrl: string;
   version: {
     number: string;
     commit: string | null;
@@ -93,6 +95,8 @@ export default (): AppConfig => ({
     pass: process.env.SMTP_PASS ?? '',
     from: process.env.SMTP_FROM ?? 'Com-Fin <noreply@com-fin.local>',
   },
+  adminPortalUrl: process.env.ADMIN_PORTAL_URL || 'http://localhost:3000',
+  platformPortalUrl: process.env.PLATFORM_PORTAL_URL || 'http://localhost:3001',
   // VERCEL_GIT_COMMIT_SHA is injected automatically by Vercel's build system —
   // no new env var to declare/document, and it's absent (null) in local dev,
   // which is expected, not an error (not declared in validation.schema.ts:

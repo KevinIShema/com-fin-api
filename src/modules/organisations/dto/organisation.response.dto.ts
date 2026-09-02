@@ -57,10 +57,31 @@ export class OrganisationListResponseDto {
   total!: number;
 }
 
+export class InvitationEmailStatusDto {
+  @ApiProperty()
+  sent!: boolean;
+
+  @ApiProperty({ required: false })
+  error?: string;
+}
+
 export class RegisterOrganisationResponseDto extends OrganisationResponseDto {
   @ApiProperty({
     required: false,
     description: 'Present only when a founding admin was created without an explicit initialPassword — show this once.',
   })
   foundingAdminTemporaryPassword?: string;
+
+  @ApiProperty({
+    required: false,
+    description: 'Direct activation link for the founding admin to set their password.',
+  })
+  inviteLink?: string;
+
+  @ApiProperty({
+    required: false,
+    description: 'Status of the invitation email delivery.',
+    type: InvitationEmailStatusDto,
+  })
+  invitationEmail?: InvitationEmailStatusDto;
 }

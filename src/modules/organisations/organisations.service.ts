@@ -1,8 +1,12 @@
 import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { randomInt } from 'node:crypto';
 import { EVENT_NAMES } from '../../common/events/event-names.constants';
 import type { OrganisationMemberNoticeEvent } from '../notifications/notification-events.listener';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import type { AppConfig } from '../../config/configuration';
+import { MailService } from '../../common/mail/mail.service';
 import { PasswordService } from '../auth/password.service';
 import { UserRepository } from '../auth/repositories/user.repository';
 import { OrganisationRepository, type ListOrganisationsFilter } from './repositories/organisation.repository';
@@ -29,15 +33,22 @@ export interface RegisterOrganisationInput {
 export interface RegisterOrganisationResult {
   organisation: OrganisationRecord;
   foundingAdminTemporaryPassword?: string;
+  inviteLink?: string;
+  invitationEmail?: {
+    sent: boolean;
+    error?: string;
+  };
 }
 
 @Injectable()
 export class OrganisationsService {
   constructor(
     private readonly prisma: PrismaService,
+    private readonly config: ConfigService<AppConfig, true>,
     private readonly organisationRepository: OrganisationRepository,
     private readonly userRepository: UserRepository,
     private readonly passwordService: PasswordService,
+    private readonly mailService: MailService,
     private readonly eventEmitter: EventEmitter2,
   ) {}
 
@@ -95,9 +106,8 @@ export class OrganisationsService {
 
   /**
    * Registers a new (pending) organisation, optionally with a founding org_admin
-   * created atomically in the same operation — see plan decision #2. The
-   * founding admin's User+Membership write targets a brand-new org with no
-   * tenant session at all, so it goes through the platform_bypass connection.
+   * created atomically in the same operation. An invitation email with a direct
+   * activation/set-password link is automatically sent to the founding admin's email.
    */
   async register(input: RegisterOrganisationInput): Promise<RegisterOrganisationResult> {
     if (!input.initialAdmin) {
@@ -115,18 +125,6 @@ export class OrganisationsService {
     const orgAdminRole = await this.prisma.role.findUniqueOrThrow({ where: { key: 'org_admin' } });
     const orgData = { name: input.name, groupType: input.groupType, district: input.district, currency: input.currency, defaultLanguage: input.defaultLanguage };
 
-    // An account can be staff (org_admin/treasurer/secretary) of any number of
-    // organisations at once, so an email/phone that already has an account is
-    // no longer a blocker — that person is simply attached as the new org's
-    // founding admin instead of a new account being created for them. They
-    // keep signing in with their existing credentials; no temporary password
-    // is issued.
-    //
-    // The organisation row and the founding admin are created together in one
-    // transaction (see OrganisationRepository.createWithFoundingAdmin) — this
-    // used to create the organisation first and the admin afterward, so a
-    // failure partway through left an orphaned pending organisation with no
-    // admin behind.
     const existingUser = phone
       ? ((await this.userRepository.findByEmailOrPhone(email)) ?? (await this.userRepository.findByEmailOrPhone(phone)))
       : await this.userRepository.findByEmailOrPhone(email);
@@ -145,9 +143,47 @@ export class OrganisationsService {
       orgAdminRole.id,
     );
 
+    const createdUser = await this.userRepository.findByEmailOrPhone(email);
+    let inviteLink: string | undefined;
+    let invitationEmail: { sent: boolean; error?: string } | undefined;
+
+    if (createdUser) {
+      const code = String(randomInt(100_000, 1_000_000));
+      const codeHash = await this.passwordService.hash(code);
+      const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days
+
+      await this.prisma.verificationCode.create({
+        data: {
+          userId: createdUser.id,
+          purpose: 'password_reset',
+          codeHash,
+          expiresAt,
+        },
+      });
+
+      const adminPortalUrl = this.config.get('adminPortalUrl', { infer: true });
+      inviteLink = `${adminPortalUrl}/set-password?email=${encodeURIComponent(email)}&code=${encodeURIComponent(code)}`;
+
+      const mailResult = await this.mailService.sendOrgAdminInvitation({
+        email,
+        adminFullName: fullName,
+        orgName: input.name,
+        inviteLink,
+        code,
+        preferredLanguage: input.defaultLanguage ?? 'en',
+      });
+
+      invitationEmail = {
+        sent: mailResult.success,
+        error: mailResult.error,
+      };
+    }
+
     return {
       organisation,
       foundingAdminTemporaryPassword: initialPassword ? undefined : temporaryPassword,
+      inviteLink,
+      invitationEmail,
     };
   }
 }
