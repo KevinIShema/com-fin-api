@@ -21,6 +21,8 @@ export interface ListOrganisationsFilter {
  * PlatformBypassPrismaService's doc comment) — this repository is one of its
  * documented legitimate consumers.
  */
+const DEFAULT_ORG_MODULE_KEYS = ['members', 'savings', 'meetings', 'rotation_queue', 'loans'] as const;
+
 @Injectable()
 export class OrganisationRepository {
   constructor(
@@ -79,6 +81,12 @@ export class OrganisationRepository {
         currency: input.currency ?? 'RWF',
         defaultLanguage: input.defaultLanguage ?? 'rw',
         status: 'pending',
+        organisationModules: {
+          create: DEFAULT_ORG_MODULE_KEYS.map((moduleKey) => ({
+            moduleKey,
+            enabled: true,
+          })),
+        },
       },
     });
     return this.toRecord(row);
@@ -107,6 +115,12 @@ export class OrganisationRepository {
           currency: orgInput.currency ?? 'RWF',
           defaultLanguage: orgInput.defaultLanguage ?? 'rw',
           status: 'pending',
+          organisationModules: {
+            create: DEFAULT_ORG_MODULE_KEYS.map((moduleKey) => ({
+              moduleKey,
+              enabled: true,
+            })),
+          },
         },
       });
       const userId =
