@@ -29,6 +29,7 @@ import { ResetPasswordDto } from './dto/reset-password.dto';
 import { VerifyResetCodeDto } from './dto/verify-reset-code.dto';
 import { UpdateLanguageDto } from './dto/update-language.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
+import { ChangePasswordDto } from './dto/change-password.dto';
 import { AuthResponseDto, MembershipSummaryDto, SessionResponseDto, UserSummaryDto } from './dto/auth-response.dto';
 import {
   AccountAlreadyExistsError,
@@ -190,6 +191,21 @@ export class AuthController {
       };
     } catch (err) {
       if (err instanceof EmailOrPhoneAlreadyInUseError) throw new ConflictException(err.message, { cause: err });
+      throw err;
+    }
+  }
+
+  @SkipOrgContext()
+  @Patch('me/password')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiBearerAuth('access-token')
+  async changePassword(@CurrentUser() user: AuthenticatedUser, @Body() dto: ChangePasswordDto): Promise<void> {
+    try {
+      await this.authService.changePassword(user.id, dto.currentPassword, dto.newPassword);
+    } catch (err) {
+      if (err instanceof InvalidCredentialsError) {
+        throw new UnauthorizedException('Current password is incorrect.');
+      }
       throw err;
     }
   }

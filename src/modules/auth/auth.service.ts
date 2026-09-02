@@ -181,6 +181,20 @@ export class AuthService {
     return this.userRepository.updateProfile(userId, input);
   }
 
+  /** Self-service password change for logged-in users. Verifies current password first. */
+  async changePassword(userId: string, currentPlain: string, newPlain: string): Promise<void> {
+    const user = await this.userRepository.findById(userId);
+    if (!user) {
+      throw new InvalidCredentialsError();
+    }
+    const valid = await this.passwordService.verify(user.passwordHash, currentPlain);
+    if (!valid) {
+      throw new InvalidCredentialsError();
+    }
+    const newHash = await this.passwordService.hash(newPlain);
+    await this.userRepository.updatePasswordHash(userId, newHash);
+  }
+
   private issueTokens(
     user: UserRecord,
     memberships: ActiveMembershipRecord[],
