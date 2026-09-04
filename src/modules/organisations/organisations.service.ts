@@ -12,6 +12,7 @@ import { UserRepository } from '../auth/repositories/user.repository';
 import { OrganisationRepository, type ListOrganisationsFilter } from './repositories/organisation.repository';
 import { OrganisationAccessDeniedError, OrganisationNotFoundError } from './domain/organisation.errors';
 import type { OrganisationListItemRecord, OrganisationRecord } from './domain/organisation.types';
+import { OrganisationModuleRepository } from './repositories/organisation-module.repository';
 
 export interface FoundingAdminInput {
   fullName: string;
@@ -46,6 +47,7 @@ export class OrganisationsService {
     private readonly prisma: PrismaService,
     private readonly config: ConfigService<AppConfig, true>,
     private readonly organisationRepository: OrganisationRepository,
+    private readonly moduleRepository: OrganisationModuleRepository,
     private readonly userRepository: UserRepository,
     private readonly passwordService: PasswordService,
     private readonly mailService: MailService,
@@ -59,12 +61,15 @@ export class OrganisationsService {
   /**
    * Dual-path access: a platform-role caller may view any organisation; an
    * ordinary org-scoped caller may only view an organisation they hold an
-   * active membership in (checked against the JWT's own membership claims,
-   * mirroring OrgSelectedGuard's logic — there is no tenant transaction open
-   * here since this controller path uses @SkipOrgContext()).
+   * active membership or staff assignment in (checked against the JWT's own
+   * claims, mirroring OrgSelectedGuard's logic — there is no tenant transaction
+   * open here since this controller path uses @SkipOrgContext()).
    */
-  async getForCaller(orgId: string, caller: { platformRole: string | null; memberships: { orgId: string }[] }): Promise<OrganisationRecord> {
-    if (!caller.platformRole && !caller.memberships.some((m) => m.orgId === orgId)) {
+  async getForCaller(
+    orgId: string,
+    caller: { platformRole: string | null; memberships: { orgId: string }[]; staffOrgs?: { orgId: string }[] },
+  ): Promise<OrganisationRecord> {
+    if (!this.callerCanAccessOrg(orgId, caller)) {
       throw new OrganisationAccessDeniedError();
     }
     const org = await this.organisationRepository.findById(orgId);
@@ -72,6 +77,28 @@ export class OrganisationsService {
       throw new OrganisationNotFoundError();
     }
     return org;
+  }
+
+  async listModulesForCaller(
+    orgId: string,
+    caller: { platformRole: string | null; memberships: { orgId: string }[]; staffOrgs?: { orgId: string }[] },
+  ) {
+    if (!this.callerCanAccessOrg(orgId, caller)) {
+      throw new OrganisationAccessDeniedError();
+    }
+    if (caller.platformRole) {
+      return this.moduleRepository.listForOrgAsPlatform(orgId);
+    }
+    return this.moduleRepository.listForOrgScoped(orgId);
+  }
+
+  private callerCanAccessOrg(
+    orgId: string,
+    caller: { platformRole: string | null; memberships: { orgId: string }[]; staffOrgs?: { orgId: string }[] },
+  ): boolean {
+    if (caller.platformRole) return true;
+    if (caller.memberships.some((m) => m.orgId === orgId)) return true;
+    return caller.staffOrgs?.some((s) => s.orgId === orgId) ?? false;
   }
 
   async update(

@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOkResponse, ApiCreatedResponse, ApiSecurity, ApiTags 
 import { CurrentOrg } from '../../common/tenancy/decorators/current-org.decorator';
 import { CurrentUser } from '../../common/auth/decorators/current-user.decorator';
 import { RequiresPermission } from '../../common/rbac/decorators/requires-permission.decorator';
+import { RequiresModule } from '../../common/rbac/decorators/requires-module.decorator';
 import { Audited } from '../../common/audit/decorators/audited.decorator';
 import { assertOrgMatch } from '../../common/tenancy/assert-org-match';
 import type { AuthenticatedUser, TenantRequestContext } from '../../common/auth/jwt-payload.interface';
@@ -33,6 +34,7 @@ import {
 @ApiTags('memberships')
 @ApiBearerAuth('access-token')
 @ApiSecurity('selected-org')
+@RequiresModule('members')
 @Controller({ path: 'organisations/:orgId/memberships', version: '1' })
 export class MembershipsController {
   constructor(private readonly membershipsService: MembershipsService) {}

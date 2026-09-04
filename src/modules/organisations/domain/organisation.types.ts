@@ -31,6 +31,14 @@ export interface OrganisationModuleRecord {
   updatedAt: Date;
 }
 
+/**
+ * Baseline modules created (enabled) for every new organisation. Keep in sync
+ * with seed.ts's SEED_ORG_MODULE_KEYS — seeded orgs and registered orgs must
+ * start with the same catalogue or the admin portal gates members/savings as
+ * "not enabled" for one and not the other.
+ */
+export const DEFAULT_ORG_MODULE_KEYS = ['members', 'savings', 'meetings', 'rotation_queue', 'loans'] as const;
+
 /** Valid status transitions — the single source of truth for the lifecycle state machine. */
 export const ORGANISATION_TRANSITIONS: Record<OrganisationStatus, OrganisationStatus[]> = {
   pending: ['active', 'archived'],

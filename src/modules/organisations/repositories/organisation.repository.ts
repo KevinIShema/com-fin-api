@@ -2,7 +2,12 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../common/prisma/prisma.service';
 import { PlatformBypassPrismaService } from '../../../common/prisma/platform-bypass-prisma.service';
 import { generateMemberCode } from '../../../common/identity/member-code';
-import type { OrganisationListItemRecord, OrganisationRecord, OrganisationStatus } from '../domain/organisation.types';
+import {
+  DEFAULT_ORG_MODULE_KEYS,
+  type OrganisationListItemRecord,
+  type OrganisationRecord,
+  type OrganisationStatus,
+} from '../domain/organisation.types';
 
 export interface ListOrganisationsFilter {
   status?: OrganisationStatus;
@@ -21,8 +26,6 @@ export interface ListOrganisationsFilter {
  * PlatformBypassPrismaService's doc comment) — this repository is one of its
  * documented legitimate consumers.
  */
-const DEFAULT_ORG_MODULE_KEYS = ['members', 'savings', 'meetings', 'rotation_queue', 'loans'] as const;
-
 @Injectable()
 export class OrganisationRepository {
   constructor(
@@ -73,23 +76,31 @@ export class OrganisationRepository {
     currency?: string;
     defaultLanguage?: string;
   }): Promise<OrganisationRecord> {
-    const row = await this.prisma.organisation.create({
-      data: {
-        name: input.name,
-        groupType: input.groupType,
-        district: input.district,
-        currency: input.currency ?? 'RWF',
-        defaultLanguage: input.defaultLanguage ?? 'rw',
-        status: 'pending',
-        organisationModules: {
-          create: DEFAULT_ORG_MODULE_KEYS.map((moduleKey) => ({
-            moduleKey,
-            enabled: true,
-          })),
+    // organisation_module is FORCE RLS'd — a nested create through the app-role
+    // connection would be rejected because app.current_org_id is not set yet
+    // (the org does not exist until this insert returns). platform_bypass
+    // (BYPASSRLS) is the same path seed.ts uses for this table.
+    return this.platformBypass.$transaction(async (tx) => {
+      const row = await tx.organisation.create({
+        data: {
+          name: input.name,
+          groupType: input.groupType,
+          district: input.district,
+          currency: input.currency ?? 'RWF',
+          defaultLanguage: input.defaultLanguage ?? 'rw',
+          status: 'pending',
         },
-      },
+      });
+      await tx.organisationModule.createMany({
+        data: DEFAULT_ORG_MODULE_KEYS.map((moduleKey) => ({
+          orgId: row.id,
+          moduleKey,
+          enabled: true,
+          enabledAt: new Date(),
+        })),
+      });
+      return this.toRecord(row);
     });
-    return this.toRecord(row);
   }
 
   /**
@@ -115,13 +126,15 @@ export class OrganisationRepository {
           currency: orgInput.currency ?? 'RWF',
           defaultLanguage: orgInput.defaultLanguage ?? 'rw',
           status: 'pending',
-          organisationModules: {
-            create: DEFAULT_ORG_MODULE_KEYS.map((moduleKey) => ({
-              moduleKey,
-              enabled: true,
-            })),
-          },
         },
+      });
+      await tx.organisationModule.createMany({
+        data: DEFAULT_ORG_MODULE_KEYS.map((moduleKey) => ({
+          orgId: row.id,
+          moduleKey,
+          enabled: true,
+          enabledAt: new Date(),
+        })),
       });
       const userId =
         'existingUserId' in admin

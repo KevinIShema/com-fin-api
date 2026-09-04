@@ -1,12 +1,14 @@
 import { mock, MockProxy } from 'jest-mock-extended';
 import { OrganisationLifecycleService } from './organisation-lifecycle.service';
 import { OrganisationRepository } from './repositories/organisation.repository';
+import { OrganisationModuleRepository } from './repositories/organisation-module.repository';
 import { AuditLogRepository } from '../../common/audit/audit-log.repository';
 import { InvalidOrganisationTransitionError, OrganisationNotFoundError } from './domain/organisation.errors';
 import type { OrganisationRecord } from './domain/organisation.types';
 
 describe('OrganisationLifecycleService', () => {
   let organisationRepository: MockProxy<OrganisationRepository>;
+  let moduleRepository: MockProxy<OrganisationModuleRepository>;
   let auditLogRepository: MockProxy<AuditLogRepository>;
   let service: OrganisationLifecycleService;
 
@@ -27,8 +29,10 @@ describe('OrganisationLifecycleService', () => {
 
   beforeEach(() => {
     organisationRepository = mock<OrganisationRepository>();
+    moduleRepository = mock<OrganisationModuleRepository>();
+    moduleRepository.ensureDefaults.mockResolvedValue(undefined);
     auditLogRepository = mock<AuditLogRepository>();
-    service = new OrganisationLifecycleService(organisationRepository, auditLogRepository);
+    service = new OrganisationLifecycleService(organisationRepository, moduleRepository, auditLogRepository);
   });
 
   it('approves a pending organisation', async () => {
@@ -39,6 +43,7 @@ describe('OrganisationLifecycleService', () => {
 
     expect(result.status).toBe('active');
     expect(organisationRepository.updateStatus).toHaveBeenCalledWith('org-1', 'active');
+    expect(moduleRepository.ensureDefaults).toHaveBeenCalledWith('org-1');
     expect(auditLogRepository.writeAsPlatformIntoOrgChain).toHaveBeenCalledWith(
       'org-1',
       expect.objectContaining({ actorUserId: 'staff-1', action: 'organisation.approved' }),

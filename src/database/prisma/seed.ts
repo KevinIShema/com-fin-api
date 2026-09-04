@@ -206,9 +206,9 @@ const SEED_ACCOUNTS = {
 } as const;
 
 // The nav-bearing module keys from com-fin-admin's MODULE_CATALOGUE (the rest
-// are reserved keys with no Phase-1 UI yet). Registration never enables these
-// automatically — platform staff must explicitly toggle each one — so without
-// this the admin portal's nav has nothing to show at all.
+// are reserved keys with no Phase-1 UI yet). Must stay in sync with
+// DEFAULT_ORG_MODULE_KEYS — registration now enables this same set so a newly
+// registered org is not gated as "module not enabled" in the admin portal.
 const SEED_ORG_MODULE_KEYS = ['members', 'savings', 'meetings', 'rotation_queue', 'loans'] as const;
 
 async function seedTestAccounts(): Promise<void> {

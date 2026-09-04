@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { AuditLogRepository } from '../../common/audit/audit-log.repository';
 import { OrganisationRepository } from './repositories/organisation.repository';
+import { OrganisationModuleRepository } from './repositories/organisation-module.repository';
 import { InvalidOrganisationTransitionError, OrganisationNotFoundError } from './domain/organisation.errors';
 import { ORGANISATION_TRANSITIONS } from './domain/organisation.types';
 import type { OrganisationRecord, OrganisationStatus } from './domain/organisation.types';
@@ -18,11 +19,16 @@ import type { OrganisationRecord, OrganisationStatus } from './domain/organisati
 export class OrganisationLifecycleService {
   constructor(
     private readonly organisationRepository: OrganisationRepository,
+    private readonly moduleRepository: OrganisationModuleRepository,
     private readonly auditLogRepository: AuditLogRepository,
   ) {}
 
   async approve(orgId: string, actorUserId: string): Promise<OrganisationRecord> {
-    return this.transition(orgId, 'active', actorUserId, 'organisation.approved', null);
+    const updated = await this.transition(orgId, 'active', actorUserId, 'organisation.approved', null);
+    // Backfill baseline modules for orgs registered before default-module
+    // inserts were reliable (nested create under FORCE RLS was a no-op).
+    await this.moduleRepository.ensureDefaults(orgId);
+    return updated;
   }
 
   async reject(orgId: string, actorUserId: string, reason: string): Promise<OrganisationRecord> {

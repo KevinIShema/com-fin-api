@@ -98,6 +98,7 @@ export class OrganisationsController {
       return await this.organisationsService.getForCaller(orgId, {
         platformRole: user.platformRole,
         memberships: user.memberships,
+        staffOrgs: user.staffOrgs,
       });
     } catch (err) {
       if (err instanceof OrganisationAccessDeniedError) throw new ForbiddenException(err.message, { cause: err });
@@ -215,14 +216,22 @@ export class OrganisationsController {
   }
 
   @Get(':orgId/modules')
-  @RequiresPermission('read', 'OrganisationModule')
+  @SkipOrgContext()
   @ApiOkResponse({ type: [OrganisationModuleResponseDto] })
   async listModules(
-    @CurrentOrg() tenant: TenantRequestContext,
+    @CurrentUser() user: AuthenticatedUser,
     @Param('orgId', ParseUUIDPipe) orgId: string,
   ): Promise<OrganisationModuleResponseDto[]> {
-    assertOrgMatch(orgId, tenant);
-    return this.moduleRepository.listForOrg(orgId);
+    try {
+      return await this.organisationsService.listModulesForCaller(orgId, {
+        platformRole: user.platformRole,
+        memberships: user.memberships,
+        staffOrgs: user.staffOrgs,
+      });
+    } catch (err) {
+      if (err instanceof OrganisationAccessDeniedError) throw new ForbiddenException(err.message, { cause: err });
+      throw err;
+    }
   }
 
   @Patch(':orgId/modules/:moduleKey')
