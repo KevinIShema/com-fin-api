@@ -38,4 +38,42 @@ describe('CaslAbilityFactory — member-owns-own-claim/application structural ru
     expect(ability.can('update', 'LoanApplication')).toBe(true);
     expect(ability.can('create', 'LoanApplication')).toBe(false);
   });
+
+  it('grants staff Enquiry and MemberMessage even when role_permission is stale', async () => {
+    permissionRepository.findPermissionKeysForRoleKey.mockResolvedValue(new Set());
+
+    const ability = await factory.createForMembership({ orgId: 'org-1', userId: 'user-3', membershipId: 'staff-2', roleKey: 'org_admin' });
+
+    expect(ability.can('create', 'Enquiry')).toBe(true);
+    expect(ability.can('read', 'Enquiry')).toBe(true);
+    expect(ability.can('read', 'MemberMessage')).toBe(true);
+    expect(ability.can('update', 'MemberMessage')).toBe(true);
+  });
+
+  it('does not grant a plain member Enquiry', async () => {
+    permissionRepository.findPermissionKeysForRoleKey.mockResolvedValue(new Set(['member_message:create', 'member_message:read']));
+
+    const ability = await factory.createForMembership({ orgId: 'org-1', userId: 'user-4', membershipId: 'membership-2', roleKey: 'member' });
+
+    expect(ability.can('create', 'Enquiry')).toBe(false);
+    expect(ability.can('read', 'Enquiry')).toBe(false);
+  });
+
+  it('unions a staff extra role so a dual-role member can still open a support enquiry', async () => {
+    permissionRepository.findPermissionKeysForRoleKey.mockImplementation(async (roleKey: string) => {
+      if (roleKey === 'member') return new Set(['member_message:create', 'member_message:read']);
+      return new Set();
+    });
+
+    const ability = await factory.createForMembership({
+      orgId: 'org-1',
+      userId: 'user-5',
+      membershipId: 'membership-3',
+      roleKey: 'member',
+      extraRoleKeys: ['org_admin'],
+    });
+
+    expect(ability.can('create', 'Enquiry')).toBe(true);
+    expect(ability.can('read', 'MemberMessage')).toBe(true);
+  });
 });

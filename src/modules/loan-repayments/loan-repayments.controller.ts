@@ -5,6 +5,7 @@ import { CurrentUser } from '../../common/auth/decorators/current-user.decorator
 import { RequiresModule } from '../../common/rbac/decorators/requires-module.decorator';
 import { RequiresPermission } from '../../common/rbac/decorators/requires-permission.decorator';
 import { Audited } from '../../common/audit/decorators/audited.decorator';
+import { PreferMembershipContext } from '../../common/tenancy/decorators/prefer-membership-context.decorator';
 import { assertOrgMatch } from '../../common/tenancy/assert-org-match';
 import { IdempotencyKey } from '../../common/http/decorators/idempotency-key.decorator';
 import type { AuthenticatedUser, TenantRequestContext } from '../../common/auth/jwt-payload.interface';
@@ -78,6 +79,7 @@ export class LoanRepaymentsController {
   }
 
   @Post('claim')
+  @PreferMembershipContext()
   @RequiresPermission('create', 'LoanRepayment')
   @Audited('loan_repayment.claim', 'LoanRepayment')
   @ApiCreatedResponse({ type: LoanRepaymentResponseDto })

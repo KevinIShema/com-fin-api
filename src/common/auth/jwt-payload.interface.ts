@@ -56,7 +56,9 @@ export interface AuthenticatedUser {
  * org for the current request — a `Membership` row when the match came from
  * `memberships`, or an `OrganisationStaff` row when it came from `staffOrgs`.
  * Callers that need to tell those apart should check `roleKey` ('member' vs
- * org_admin/treasurer/secretary) rather than assuming the table.
+ * org_admin/treasurer/secretary) rather than assuming the table. When the
+ * account holds both, OrgSelectedGuard prefers staff unless the route is
+ * marked @PreferMembershipContext().
  */
 export interface TenantRequestContext {
   orgId: string;

@@ -15,6 +15,7 @@ import { CurrentOrg } from '../../common/tenancy/decorators/current-org.decorato
 import { RequiresPermission } from '../../common/rbac/decorators/requires-permission.decorator';
 import { RequiresModule } from '../../common/rbac/decorators/requires-module.decorator';
 import { Audited } from '../../common/audit/decorators/audited.decorator';
+import { PreferMembershipContext } from '../../common/tenancy/decorators/prefer-membership-context.decorator';
 import { assertOrgMatch } from '../../common/tenancy/assert-org-match';
 import type { TenantRequestContext } from '../../common/auth/jwt-payload.interface';
 import { MeetingFinalizedError, MeetingNotFoundError } from './domain/meeting.errors';
@@ -63,6 +64,7 @@ export class MeetingsController {
   }
 
   @Post(':meetingId/rsvp')
+  @PreferMembershipContext()
   @RequiresPermission('update', 'MeetingRsvp')
   @ApiOkResponse({ type: MemberMeetingResponseDto })
   async rsvp(

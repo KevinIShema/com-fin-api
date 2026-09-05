@@ -4,6 +4,7 @@ import { CurrentOrg } from '../../common/tenancy/decorators/current-org.decorato
 import { CurrentUser } from '../../common/auth/decorators/current-user.decorator';
 import { RequiresPermission } from '../../common/rbac/decorators/requires-permission.decorator';
 import { RequiresModule } from '../../common/rbac/decorators/requires-module.decorator';
+import { PreferMembershipContext } from '../../common/tenancy/decorators/prefer-membership-context.decorator';
 import { assertOrgMatch } from '../../common/tenancy/assert-org-match';
 import type { AuthenticatedUser, TenantRequestContext } from '../../common/auth/jwt-payload.interface';
 import { MemberDashboardService } from './member-dashboard.service';
@@ -35,6 +36,7 @@ import { LoanEligibilityResponseDto } from '../loan-applications/dto/loan-applic
 @ApiTags('member-portal')
 @ApiBearerAuth('access-token')
 @ApiSecurity('selected-org')
+@PreferMembershipContext()
 @Controller({ path: 'organisations/:orgId', version: '1' })
 export class MemberDashboardController {
   constructor(private readonly dashboardService: MemberDashboardService) {}
@@ -56,6 +58,7 @@ export class MemberDashboardController {
 @ApiBearerAuth('access-token')
 @ApiSecurity('selected-org')
 @RequiresModule('savings')
+@PreferMembershipContext()
 @Controller({ path: 'organisations/:orgId/savings', version: '1' })
 export class MemberSavingsController {
   constructor(
@@ -159,6 +162,7 @@ export class MemberSavingsController {
 @ApiBearerAuth('access-token')
 @ApiSecurity('selected-org')
 @RequiresModule('meetings')
+@PreferMembershipContext()
 @Controller({ path: 'organisations/:orgId/attendance', version: '1' })
 export class MemberAttendanceController {
   constructor(private readonly attendanceService: MemberAttendanceService) {}
@@ -177,6 +181,7 @@ export class MemberAttendanceController {
 @ApiBearerAuth('access-token')
 @ApiSecurity('selected-org')
 @RequiresModule('loans')
+@PreferMembershipContext()
 @Controller({ path: 'organisations/:orgId/loans', version: '1' })
 export class MemberLoansController {
   constructor(private readonly loansService: MemberLoansService) {}

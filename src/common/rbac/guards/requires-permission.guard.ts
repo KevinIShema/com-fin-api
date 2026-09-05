@@ -34,6 +34,7 @@ export class RequiresPermissionGuard implements CanActivate {
       userId: request.user.id,
       membershipId: request.tenant.membershipId,
       roleKey: request.tenant.roleKey,
+      extraRoleKeys: extraRoleKeysFor(request.user, request.tenant.orgId, request.tenant.roleKey),
     });
     request.ability = ability;
 
@@ -42,4 +43,15 @@ export class RequiresPermissionGuard implements CanActivate {
     }
     return true;
   }
+}
+
+function extraRoleKeysFor(user: AuthenticatedUser, orgId: string, activeRoleKey: string): string[] {
+  const extras = new Set<string>();
+  for (const staff of user.staffOrgs ?? []) {
+    if (staff.orgId === orgId && staff.roleKey !== activeRoleKey) extras.add(staff.roleKey);
+  }
+  for (const membership of user.memberships ?? []) {
+    if (membership.orgId === orgId && membership.roleKey !== activeRoleKey) extras.add(membership.roleKey);
+  }
+  return [...extras];
 }

@@ -3,6 +3,7 @@ import { AbilityBuilder, createMongoAbility } from '@casl/ability';
 import type { AbilityBuilder as AbilityBuilderType } from '@casl/ability';
 import { PermissionRepository } from './permission.repository';
 import type { Action, AppAbility, Subject } from './ability.types';
+import { isStaffOrgRoleKey } from './role-permission.grants';
 
 /**
  * CASL v6's AbilityBuilder infers the `conditions` parameter's type from the
@@ -28,6 +29,9 @@ export interface AbilitySubject {
   userId: string;
   membershipId: string;
   roleKey: string;
+  /** Additional roles the same user holds in this org (typically a staff key when
+   *  `roleKey` resolved to `'member'` because they also save as a member). */
+  extraRoleKeys?: string[];
 }
 
 /**
@@ -44,7 +48,12 @@ export class CaslAbilityFactory {
 
   async createForMembership(subject: AbilitySubject): Promise<AppAbility> {
     const { can, cannot, build } = new AbilityBuilder<AppAbility>(createMongoAbility);
-    const grantedKeys = await this.permissionRepository.findPermissionKeysForRoleKey(subject.roleKey);
+    const roleKeys = uniqueRoleKeys([subject.roleKey, ...(subject.extraRoleKeys ?? [])]);
+    const grantedKeys = new Set<string>();
+    for (const roleKey of roleKeys) {
+      const keys = await this.permissionRepository.findPermissionKeysForRoleKey(roleKey);
+      for (const key of keys) grantedKeys.add(key);
+    }
 
     for (const key of grantedKeys) {
       const [subjectKey, actionKey] = key.split(':');
@@ -91,6 +100,15 @@ export class CaslAbilityFactory {
       grant({ can }, ['read', 'update'], 'MemberObligation', { orgId: subject.orgId, membershipId: subject.membershipId });
     }
 
+    // Support (Enquiry) and member-to-staff messages are infra, not a toggleable
+    // module. Officers always get these even when role_permission is stale
+    // (environments that boarded orgs without re-running seed after the
+    // enquiry/member_message grants landed).
+    if (roleKeys.some((key) => isStaffOrgRoleKey(key))) {
+      grant({ can }, ['create', 'read'], 'Enquiry', { orgId: subject.orgId });
+      grant({ can }, ['read', 'update'], 'MemberMessage', { orgId: subject.orgId });
+    }
+
     return build();
   }
 }
@@ -100,4 +118,8 @@ function toPascalSubject(snakeCaseSubject: string): Subject {
     .split('_')
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join('') as Subject;
+}
+
+function uniqueRoleKeys(roleKeys: Array<string | undefined>): string[] {
+  return [...new Set(roleKeys.filter((key): key is string => Boolean(key)))];
 }

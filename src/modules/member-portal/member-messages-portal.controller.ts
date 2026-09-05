@@ -4,6 +4,7 @@ import { CurrentOrg } from '../../common/tenancy/decorators/current-org.decorato
 import { CurrentUser } from '../../common/auth/decorators/current-user.decorator';
 import { RequiresPermission } from '../../common/rbac/decorators/requires-permission.decorator';
 import { Audited } from '../../common/audit/decorators/audited.decorator';
+import { PreferMembershipContext } from '../../common/tenancy/decorators/prefer-membership-context.decorator';
 import { assertOrgMatch } from '../../common/tenancy/assert-org-match';
 import type { AuthenticatedUser, TenantRequestContext } from '../../common/auth/jwt-payload.interface';
 import { assertMemberCaller } from './member-memberships.service';
@@ -24,6 +25,7 @@ import { MemberMessageNotFoundError } from '../member-messages/domain/member-mes
 @ApiTags('member-portal')
 @ApiBearerAuth('access-token')
 @ApiSecurity('selected-org')
+@PreferMembershipContext()
 @Controller({ path: 'organisations/:orgId/messages', version: '1' })
 export class MemberMessagesPortalController {
   constructor(private readonly service: MemberMessagesService) {}
