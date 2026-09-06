@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { ForbiddenException, Logger as NestLogger, ValidationPipe, VersioningType } from '@nestjs/common';
@@ -8,7 +9,7 @@ import helmet from 'helmet';
 import compression from 'compression';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module';
-import type { AppConfig } from './config/configuration';
+import { isVercelRuntime, type AppConfig } from './config/configuration';
 import { AllExceptionsFilter } from './common/errors/all-exceptions.filter';
 
 const LOCALHOST_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1):\d+$/;
@@ -61,7 +62,7 @@ function buildCorsOriginCheck(config: ConfigService<AppConfig, true>) {
   };
 }
 
-async function bootstrap() {
+async function createApp(): Promise<NestExpressApplication> {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: true });
   const config = app.get(ConfigService<AppConfig, true>);
 
@@ -121,9 +122,10 @@ async function bootstrap() {
     jsonDocumentUrl: 'api/docs-json',
   });
 
-  const port = config.get('port', { infer: true });
-  await app.listen(port);
+  return app;
+}
 
+function logBoot(config: ConfigService<AppConfig, true>, mode: 'listen' | 'serverless'): void {
   // A healthy boot previously logged nothing beyond Nest's default terse
   // "successfully started" line — no confirmation of which config values
   // actually loaded. DB connectivity is already confirmed separately by
@@ -132,15 +134,18 @@ async function bootstrap() {
   // — one grep-able summary instead of piecing it together from silence.
   const corsOrigins = config.get('corsOrigins', { infer: true });
   const throttle = config.get('throttle', { infer: true });
+  const port = config.get('port', { infer: true });
   new NestLogger('Bootstrap').log(
-    `com-fin-api v${config.get('version', { infer: true }).number} listening on port ${port} ` +
+    `com-fin-api v${config.get('version', { infer: true }).number} ${
+      mode === 'listen' ? `listening on port ${port}` : 'ready as a serverless handler'
+    } ` +
       `[env=${config.get('env', { infer: true })}, prefix=${config.get('globalPrefix', { infer: true })}, ` +
       `corsOrigins=${corsOrigins.length ? corsOrigins.join(',') : '(localhost only)'}, ` +
       `throttle=${throttle.limit}/${throttle.ttlMs}ms, jwtConfigured=true]`,
   );
 }
 
-bootstrap().catch((error: unknown) => {
+function failBoot(error: unknown): never {
   // Without this, any bootstrap failure — Joi config validation throwing
   // inside NestFactory.create(), or a provider's onModuleInit() rejecting
   // (e.g. PrismaService/PlatformBypassPrismaService failing to $connect())
@@ -150,9 +155,50 @@ bootstrap().catch((error: unknown) => {
   // clearly (message + stack), then exit non-zero so the platform's restart
   // policy/health checks see a fast, real failure instead of a silently
   // broken process still technically "running".
+  //
+  // On Vercel we rethrow instead of process.exit: exiting the function
+  // process turns every request into a generic "failed to fetch" for the
+  // browser, hiding the real boot error from the handler.
   new NestLogger('Bootstrap').error(
     `Application failed to start: ${error instanceof Error ? error.message : String(error)}`,
     error instanceof Error ? error.stack : undefined,
   );
-  process.exit(1);
-});
+  if (!isVercelRuntime()) {
+    process.exit(1);
+  }
+  throw error instanceof Error ? error : new Error(String(error));
+}
+
+async function bootstrap(): Promise<NestExpressApplication> {
+  const app = await createApp();
+  const config = app.get(ConfigService<AppConfig, true>);
+
+  if (config.get('isVercel', { infer: true })) {
+    // Vercel Functions cannot bind a port. init() attaches middleware/routes
+    // to the Express instance; the default-exported handler below forwards
+    // each invocation into that instance.
+    await app.init();
+    logBoot(config, 'serverless');
+    return app;
+  }
+
+  const port = config.get('port', { infer: true });
+  await app.listen(port);
+  logBoot(config, 'listen');
+  return app;
+}
+
+const appPromise: Promise<NestExpressApplication> = bootstrap().catch(failBoot);
+
+/**
+ * Vercel's Node runtime requires a default export from `src/main.ts`. A
+ * Nest `bootstrap()` that only `await app.listen()` is async, so by the time
+ * listen() runs the module has already finished evaluating with no exports —
+ * which is the "No exports found in module /var/task/src/main.js" crash
+ * (browsers then report "failed to fetch").
+ */
+export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const app = await appPromise;
+  const instance = app.getHttpAdapter().getInstance() as (req: IncomingMessage, res: ServerResponse) => void;
+  instance(req, res);
+}

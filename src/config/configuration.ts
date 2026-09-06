@@ -1,20 +1,16 @@
 import { PAGINATION_DEFAULTS } from '../common/pagination/pagination.constants';
 import { version as packageVersion } from '../../package.json';
 
-/**
- * The one place `process.env` is read in the entire app (the only sanctioned
- * exception is src/database/prisma/seed.ts, a standalone CLI script that runs
- * outside the Nest DI container and structurally cannot inject ConfigService).
- * Every other file gets its configuration exclusively through
- * `ConfigService<AppConfig, true>` — never `process.env` directly. This
- * function only runs after validation.schema.ts has already confirmed every
- * required key is present, so the `?? ''` fallbacks below are unreachable for
- * required keys in practice; they exist only to satisfy TypeScript, since Joi
- * validates the raw process.env object, not this typed shape.
- */
+/** Vercel sets `VERCEL=1` on Functions. Safe to call before ConfigModule exists. */
+export function isVercelRuntime(): boolean {
+  return Boolean(process.env.VERCEL);
+}
+
 export interface AppConfig {
   env: string;
   port: number;
+  /** True when running as a Vercel Function (`VERCEL=1`). Skip `app.listen()`. */
+  isVercel: boolean;
   globalPrefix: string;
   corsOrigins: string[];
   database: {
@@ -55,9 +51,23 @@ export interface AppConfig {
   };
 }
 
+/**
+ * The one place `process.env` is read in the entire app (the only sanctioned
+ * exceptions are src/database/prisma/seed.ts, a standalone CLI script that runs
+ * outside the Nest DI container and structurally cannot inject ConfigService,
+ * and `isVercelRuntime()` above — main.ts has to know before ConfigModule
+ * exists whether a failed boot may `process.exit`).
+ * Every other file gets its configuration exclusively through
+ * `ConfigService<AppConfig, true>` — never `process.env` directly. This
+ * function only runs after validation.schema.ts has already confirmed every
+ * required key is present, so the `?? ''` fallbacks below are unreachable for
+ * required keys in practice; they exist only to satisfy TypeScript, since Joi
+ * validates the raw process.env object, not this typed shape.
+ */
 export default (): AppConfig => ({
   env: process.env.NODE_ENV ?? 'development',
   port: parseInt(process.env.PORT ?? '4000', 10),
+  isVercel: isVercelRuntime(),
   globalPrefix: process.env.API_GLOBAL_PREFIX ?? 'api',
   corsOrigins: (process.env.CORS_ORIGINS ?? '').split(',').filter(Boolean),
   database: {
