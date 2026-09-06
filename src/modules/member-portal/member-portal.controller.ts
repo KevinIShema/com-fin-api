@@ -1,5 +1,5 @@
-import { Controller, Get, Param, ParseUUIDPipe, Post, Body, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiOkResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import { Controller, Get, Param, ParseUUIDPipe, Post, Body, Query, NotFoundException } from '@nestjs/common';
+import { ApiBearerAuth, ApiCreatedResponse, ApiOkResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { CurrentOrg } from '../../common/tenancy/decorators/current-org.decorator';
 import { CurrentUser } from '../../common/auth/decorators/current-user.decorator';
 import { RequiresPermission } from '../../common/rbac/decorators/requires-permission.decorator';
@@ -31,7 +31,10 @@ import { IdempotencyKey } from '../../common/http/decorators/idempotency-key.dec
 import { MemberLoansService } from './member-loans.service';
 import { MemberLoanSummaryResponseDto } from './dto/member-loans.response.dto';
 import { ObligationResponseDto } from '../obligations/dto/obligation.dto';
-import { LoanEligibilityResponseDto } from '../loan-applications/dto/loan-application.response.dto';
+import { LoanEligibilityResponseDto, LoanApplicationDetailResponseDto } from '../loan-applications/dto/loan-application.response.dto';
+import { AddLoanCommentDto } from '../loan-applications/dto/add-loan-comment.dto';
+import { LoanApplicationNotFoundError } from '../loan-applications/domain/loan-application.errors';
+import { Audited } from '../../common/audit/decorators/audited.decorator';
 
 @ApiTags('member-portal')
 @ApiBearerAuth('access-token')
@@ -211,5 +214,45 @@ export class MemberLoansController {
     assertOrgMatch(orgId, tenant);
     assertMemberCaller(tenant);
     return this.loansService.getEligibility(orgId, tenant.membershipId);
+  }
+
+  @Get('applications/:id')
+  @RequiresPermission('read', 'LoanApplication')
+  @ApiOkResponse({ type: LoanApplicationDetailResponseDto })
+  async getApplication(
+    @CurrentOrg() tenant: TenantRequestContext,
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    assertOrgMatch(orgId, tenant);
+    assertMemberCaller(tenant);
+    try {
+      return await this.loansService.getApplication(orgId, tenant, user.id, id);
+    } catch (err) {
+      if (err instanceof LoanApplicationNotFoundError) throw new NotFoundException(err.message, { cause: err });
+      throw err;
+    }
+  }
+
+  @Post('applications/:id/comments')
+  @RequiresPermission('read', 'LoanApplication')
+  @Audited('loan_application.comment', 'LoanApplication')
+  @ApiCreatedResponse({ type: LoanApplicationDetailResponseDto })
+  async addComment(
+    @CurrentOrg() tenant: TenantRequestContext,
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AddLoanCommentDto,
+  ) {
+    assertOrgMatch(orgId, tenant);
+    assertMemberCaller(tenant);
+    try {
+      return await this.loansService.addComment(orgId, tenant, user.id, id, dto.body);
+    } catch (err) {
+      if (err instanceof LoanApplicationNotFoundError) throw new NotFoundException(err.message, { cause: err });
+      throw err;
+    }
   }
 }

@@ -1,8 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { bigintToSafeNumber } from '../../common/money/bigint-number';
+import type { TenantRequestContext } from '../../common/auth/jwt-payload.interface';
 import { AccountService } from '../ledger/account.service';
 import { LoanApplicationRepository } from '../loan-applications/repositories/loan-application.repository';
-import { LoanApplicationsService, type LoanEligibilityView } from '../loan-applications/loan-applications.service';
+import {
+  LoanApplicationsService,
+  type LoanApplicationDetailView,
+  type LoanEligibilityView,
+} from '../loan-applications/loan-applications.service';
 import { ObligationRepository } from '../obligations/repositories/obligation.repository';
 import type { ObligationView } from '../obligations/obligations.service';
 import { ObligationsService } from '../obligations/obligations.service';
@@ -97,5 +102,34 @@ export class MemberLoansService {
       { membershipId, page: 1, pageSize: 50, status },
     );
     return { items, total };
+  }
+
+  async getApplication(
+    orgId: string,
+    tenant: TenantRequestContext,
+    userId: string,
+    id: string,
+  ): Promise<LoanApplicationDetailView> {
+    return this.loanApplicationsService.get(orgId, this.callerOf(tenant, userId), id);
+  }
+
+  /**
+   * Append a member comment, then return the full application (including the
+   * comment thread) so the member app can keep the conversation without a
+   * second GET that can race or 404.
+   */
+  async addComment(
+    orgId: string,
+    tenant: TenantRequestContext,
+    userId: string,
+    id: string,
+    body: string,
+  ): Promise<LoanApplicationDetailView> {
+    await this.loanApplicationsService.addComment(orgId, this.callerOf(tenant, userId), id, body);
+    return this.getApplication(orgId, tenant, userId, id);
+  }
+
+  private callerOf(tenant: TenantRequestContext, userId: string) {
+    return { userId, membershipId: tenant.membershipId, roleKey: tenant.roleKey };
   }
 }

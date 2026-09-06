@@ -1,5 +1,5 @@
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
+import { PlatformBypassPrismaService } from '../prisma/platform-bypass-prisma.service';
 import { ORG_ROLES, ROLE_PERMISSION_GRANTS, allPermissionKeys } from './role-permission.grants';
 
 /**
@@ -9,17 +9,27 @@ import { ORG_ROLES, ROLE_PERMISSION_GRANTS, allPermissionKeys } from './role-per
  * `Missing permission: create Enquiry` (and hid member messages behind the
  * same gap) even though the founding admin was org_admin.
  *
- * role/permission/role_permission have no RLS, so the app-role PrismaService
- * is the right client. Idempotent; safe to run on every process start.
+ * Uses platform_bypass (same connection seed/org-create use for catalogue
+ * writes) so a restricted `com_fin_app` GRANT set cannot fail boot. Errors are
+ * logged, never thrown: a sync failure must not take the API offline (clients
+ * would see a generic network error on every request).
  */
 @Injectable()
 export class RolePermissionSyncService implements OnApplicationBootstrap {
   private readonly logger = new Logger(RolePermissionSyncService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PlatformBypassPrismaService) {}
 
   async onApplicationBootstrap(): Promise<void> {
-    await this.sync();
+    try {
+      await this.sync();
+    } catch (err) {
+      this.logger.error(
+        `Role permission sync failed — staff Enquiry/MemberMessage structural grants still apply. ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
   }
 
   async sync(): Promise<void> {

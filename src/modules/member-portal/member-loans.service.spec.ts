@@ -99,4 +99,40 @@ describe('MemberLoansService', () => {
       expect(result).toEqual({ signals: [], maxRecommendedAmount: null });
     });
   });
+
+  describe('loan application conversation', () => {
+    const tenant = { orgId, membershipId, roleKey: 'member' };
+    const userId = 'user-1';
+    const detail = {
+      id: 'loan-1',
+      comments: [{ id: 'c1', authorUserId: userId, body: 'please review', createdAt: new Date() }],
+    };
+
+    it('loads the member\'s own application including the comment thread', async () => {
+      loanApplicationsService.get.mockResolvedValue(detail as never);
+
+      const result = await service.getApplication(orgId, tenant, userId, 'loan-1');
+
+      expect(loanApplicationsService.get).toHaveBeenCalledWith(orgId, { userId, membershipId, roleKey: 'member' }, 'loan-1');
+      expect(result.comments).toHaveLength(1);
+    });
+
+    it('appends a comment then returns the full thread', async () => {
+      loanApplicationsService.addComment.mockResolvedValue({ id: 'c2' } as never);
+      loanApplicationsService.get.mockResolvedValue({
+        ...detail,
+        comments: [...detail.comments, { id: 'c2', authorUserId: userId, body: 'following up', createdAt: new Date() }],
+      } as never);
+
+      const result = await service.addComment(orgId, tenant, userId, 'loan-1', 'following up');
+
+      expect(loanApplicationsService.addComment).toHaveBeenCalledWith(
+        orgId,
+        { userId, membershipId, roleKey: 'member' },
+        'loan-1',
+        'following up',
+      );
+      expect(result.comments.map((c) => c.body)).toEqual(['please review', 'following up']);
+    });
+  });
 });
