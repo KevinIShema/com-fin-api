@@ -4,6 +4,9 @@ export class AccountResponseDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
 
+  @ApiProperty()
+  accountNumber!: string;
+
   @ApiProperty({ format: 'uuid' })
   orgId!: string;
 

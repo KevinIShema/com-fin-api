@@ -150,6 +150,9 @@ export class MemberProfileResponseDto {
   savingsAccountId!: string | null;
 
   @ApiProperty({ nullable: true })
+  savingsAccountNumber?: string | null;
+
+  @ApiProperty({ nullable: true })
   balance!: string | null;
 
   @ApiProperty({ type: [AttendanceResponseDto] })
