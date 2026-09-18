@@ -265,6 +265,7 @@ model Membership {
 
 model Account {
   id                String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  accountNumber     String        @unique @map("account_number")
   orgId             String        @map("org_id") @db.Uuid
   ownerMembershipId String?       @map("owner_membership_id") @db.Uuid
   accountType       String        @map("account_type")

@@ -74,6 +74,7 @@ export interface LedgerEntryRecord {
 
 export interface AccountRecord {
   id: string;
+  accountNumber: string;
   orgId: string;
   ownerMembershipId: string | null;
   accountType: AccountType;

@@ -10,6 +10,7 @@ import { computeNextDueDate, listPastSchedulePeriods } from './utils/schedule-da
 
 export interface MemberSavingsSummaryView {
   accountId: string;
+  accountNumber?: string;
   balance: number;
   currency: string;
   asOf: Date;
@@ -57,6 +58,7 @@ export class MemberSavingsService {
     const balance = await this.accountService.getBalance(orgId, account.id);
     return {
       accountId: account.id,
+      accountNumber: account.accountNumber,
       balance: bigintToSafeNumber(balance),
       currency: account.currency,
       asOf: new Date(),

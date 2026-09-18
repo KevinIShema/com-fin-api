@@ -23,7 +23,8 @@
     "prisma:migrate:dev": "prisma migrate dev --schema src/database/prisma/schema.prisma",
     "prisma:migrate:deploy": "prisma migrate deploy --schema src/database/prisma/schema.prisma",
     "prisma:seed": "ts-node --transpile-only src/database/prisma/seed.ts",
-    "db:bootstrap-roles": "ts-node --transpile-only scripts/bootstrap-db-roles.ts"
+    "db:bootstrap-roles": "ts-node --transpile-only scripts/bootstrap-db-roles.ts",
+    "db:backfill-account-numbers": "ts-node --transpile-only scripts/backfill-account-numbers.ts"
   },
   "prisma": {
     "seed": "ts-node --transpile-only src/database/prisma/seed.ts",

@@ -50,6 +50,7 @@ export interface ReceiptRecord {
 export interface MemberProfileRecord {
   membership: MembershipSummaryRecord;
   savingsAccountId: string | null;
+  savingsAccountNumber?: string | null;
   balance: string | null;
   recentAttendance: AttendanceRecord[];
   documents: ReceiptRecord[];

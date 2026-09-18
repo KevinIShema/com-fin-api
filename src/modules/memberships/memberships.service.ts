@@ -195,6 +195,7 @@ export class MembershipsService {
     return {
       membership,
       savingsAccountId: account.id,
+      savingsAccountNumber: account.accountNumber,
       balance: balance.toString(),
       recentAttendance: attendanceRows.map((row) => ({
         id: row.id,

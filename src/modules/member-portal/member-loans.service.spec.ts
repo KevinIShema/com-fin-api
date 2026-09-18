@@ -21,6 +21,7 @@ describe('MemberLoansService', () => {
 
   const loanAccount: AccountRecord = {
     id: 'acct-loan',
+    accountNumber: '2012345671',
     orgId,
     ownerMembershipId: membershipId,
     accountType: 'member_loan',

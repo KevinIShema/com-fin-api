@@ -74,6 +74,7 @@ describe('LoanApplicationsService', () => {
 
   const loanAccount: AccountRecord = {
     id: 'acct-loan',
+    accountNumber: '2012345671',
     orgId,
     ownerMembershipId: 'membership-1',
     accountType: 'member_loan',
@@ -83,6 +84,7 @@ describe('LoanApplicationsService', () => {
   };
   const cashAccount: AccountRecord = {
     id: 'acct-cash',
+    accountNumber: '4012345674',
     orgId,
     ownerMembershipId: null,
     accountType: 'organisation_cash',
@@ -149,6 +151,7 @@ describe('LoanApplicationsService', () => {
       // and would have a $0 max recommended amount — none of that should reach create().
       accountService.ensureMemberSavingsAccount.mockResolvedValue({
         id: 'acct-savings',
+        accountNumber: '1012345678',
         orgId,
         ownerMembershipId: member.membershipId,
         accountType: 'member_savings',

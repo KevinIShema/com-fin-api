@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { TenantContextService } from '../../../common/tenancy/tenant-context.service';
+import { generateAccountNumber } from '../../../common/identity/account-number';
 import type { AccountRecord, AccountType } from '../domain/ledger.types';
 
 @Injectable()
@@ -26,6 +28,18 @@ export class AccountRepository {
     return row ? this.toAccountRecord(row) : null;
   }
 
+  async findByAccountNumber(accountNumber: string): Promise<AccountRecord | null> {
+    const tx = this.tenantContext.getClient();
+    const row = await tx.account.findUnique({ where: { accountNumber } });
+    return row ? this.toAccountRecord(row) : null;
+  }
+
+  async findByAccountNumberInOrg(orgId: string, accountNumber: string): Promise<AccountRecord | null> {
+    const tx = this.tenantContext.getClient();
+    const row = await tx.account.findFirst({ where: { orgId, accountNumber } });
+    return row ? this.toAccountRecord(row) : null;
+  }
+
   async findByOwnerMembership(orgId: string, membershipId: string, accountType: AccountType): Promise<AccountRecord | null> {
     const tx = this.tenantContext.getClient();
     const row = await tx.account.findFirst({
@@ -48,22 +62,37 @@ export class AccountRepository {
     accountType: AccountType;
     normalBalanceSide: 'debit' | 'credit';
     currency?: string;
+    accountNumber?: string;
   }): Promise<AccountRecord> {
     const tx = this.tenantContext.getClient();
-    const row = await tx.account.create({
-      data: {
-        orgId: input.orgId,
-        ownerMembershipId: input.ownerMembershipId ?? null,
-        accountType: input.accountType,
-        normalBalanceSide: input.normalBalanceSide,
-        currency: input.currency ?? 'RWF',
-      },
-    });
-    return this.toAccountRecord(row);
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try {
+        const accountNumber = input.accountNumber ?? generateAccountNumber(input.accountType);
+        const row = await tx.account.create({
+          data: {
+            orgId: input.orgId,
+            accountNumber,
+            ownerMembershipId: input.ownerMembershipId ?? null,
+            accountType: input.accountType,
+            normalBalanceSide: input.normalBalanceSide,
+            currency: input.currency ?? 'RWF',
+          },
+        });
+        return this.toAccountRecord(row);
+      } catch (err) {
+        const isAccountNumberCollision =
+          err instanceof Prisma.PrismaClientKnownRequestError &&
+          err.code === 'P2002' &&
+          (err.meta?.target as string[] | undefined)?.includes('account_number');
+        if (!isAccountNumberCollision) throw err;
+      }
+    }
+    throw new Error('Failed to generate a unique account number after 5 attempts.');
   }
 
   private toAccountRecord(row: {
     id: string;
+    accountNumber: string;
     orgId: string;
     ownerMembershipId: string | null;
     accountType: string;
@@ -75,6 +104,7 @@ export class AccountRepository {
   }): AccountRecord {
     return {
       id: row.id,
+      accountNumber: row.accountNumber,
       orgId: row.orgId,
       ownerMembershipId: row.ownerMembershipId,
       accountType: row.accountType as AccountType,

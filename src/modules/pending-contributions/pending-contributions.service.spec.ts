@@ -43,6 +43,7 @@ describe('PendingContributionsService', () => {
 
   const cashAccount: AccountRecord = {
     id: 'acct-cash',
+    accountNumber: '4012345674',
     orgId,
     ownerMembershipId: null,
     accountType: 'organisation_cash',
@@ -52,6 +53,7 @@ describe('PendingContributionsService', () => {
   };
   const savingsAccount: AccountRecord = {
     id: 'acct-savings',
+    accountNumber: '1012345678',
     orgId,
     ownerMembershipId: 'membership-1',
     accountType: 'member_savings',

@@ -63,11 +63,20 @@ export class AccountService {
     return this.accountRepository.findById(orgId, accountId);
   }
 
+  async findByAccountNumber(accountNumber: string): Promise<AccountRecord | null> {
+    return this.accountRepository.findByAccountNumber(accountNumber);
+  }
+
+  async findByAccountNumberInOrg(orgId: string, accountNumber: string): Promise<AccountRecord | null> {
+    return this.accountRepository.findByAccountNumberInOrg(orgId, accountNumber);
+  }
+
   async list(orgId: string, filter: { page: number; pageSize: number }) {
     const { items, total } = await this.accountRepository.list(orgId, filter);
     return {
       items: items.map((account) => ({
         id: account.id,
+        accountNumber: account.accountNumber,
         orgId: account.orgId,
         ownerMembershipId: account.ownerMembershipId,
         accountType: account.accountType,

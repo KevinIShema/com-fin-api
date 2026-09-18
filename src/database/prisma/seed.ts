@@ -3,6 +3,7 @@ import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { generateMemberCode } from '../../common/identity/member-code';
+import { generateAccountNumber } from '../../common/identity/account-number';
 import { ORG_ROLES, ROLE_PERMISSION_GRANTS } from '../../common/rbac/role-permission.grants';
 
 /**
@@ -219,6 +220,7 @@ async function seedRotationDemoData(orgId: string, initiatedByUserId: string | u
       (await tx.account.create({
         data: {
           orgId,
+          accountNumber: generateAccountNumber('rotation_pool'),
           accountType: 'rotation_pool',
           normalBalanceSide: 'credit',
           currency: 'RWF',
@@ -230,6 +232,7 @@ async function seedRotationDemoData(orgId: string, initiatedByUserId: string | u
       (await tx.account.create({
         data: {
           orgId,
+          accountNumber: generateAccountNumber('organisation_cash'),
           accountType: 'organisation_cash',
           normalBalanceSide: 'debit',
           currency: 'RWF',
