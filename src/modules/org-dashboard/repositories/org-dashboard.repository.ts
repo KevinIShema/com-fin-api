@@ -21,6 +21,14 @@ export interface OrgDashboardSummaryRecord {
   repaymentsDueTodayCount: number;
   openObligationsCount: number;
   overdueObligationsCount: number;
+  loansIssuedCount: number;
+  loansIssuedAmount: number;
+  loansOutstandingAmount: number;
+  loansRepaidAmount: number;
+  activeLoansCount: number;
+  finesCollectedAmount: number;
+  finesOutstandingAmount: number;
+  latestLoanActivityAt: string | null;
 }
 
 @Injectable()
@@ -65,6 +73,15 @@ export class OrgDashboardRepository {
       repaymentsDueTodayCount,
       openObligationsCount,
       overdueObligationsCount,
+      issuedLoansAgg,
+      openLoanInstallmentsAgg,
+      verifiedRepaymentsAgg,
+      activeLoanSourceIds,
+      finesPaidAgg,
+      openFinesAgg,
+      latestLoanApplication,
+      latestLoanRepayment,
+      latestLoanComment,
     ] = await Promise.all([
       tx.membership.count({ where: { orgId } }),
       tx.membership.count({ where: { orgId, status: 'active' } }),
@@ -116,6 +133,54 @@ export class OrgDashboardRepository {
       }),
       tx.memberObligation.count({ where: { orgId, status: { in: ['pending', 'overdue'] } } }),
       tx.memberObligation.count({ where: { orgId, status: 'overdue' } }),
+      tx.loanApplication.aggregate({
+        where: { orgId, resultingTransactionId: { not: null } },
+        _sum: { requestedAmount: true },
+        _count: { _all: true },
+      }),
+      tx.memberObligation.aggregate({
+        where: { orgId, obligationType: 'loan_installment', status: { in: ['pending', 'overdue'] } },
+        _sum: { amount: true, paidAmount: true },
+      }),
+      tx.loanRepayment.aggregate({
+        where: { orgId, status: 'verified' },
+        _sum: { amount: true },
+      }),
+      tx.memberObligation.findMany({
+        where: { orgId, obligationType: 'loan_installment', status: { in: ['pending', 'overdue'] }, sourceId: { not: null } },
+        distinct: ['sourceId'],
+        select: { sourceId: true },
+      }),
+      tx.memberObligation.aggregate({
+        where: {
+          orgId,
+          obligationType: { in: ['meeting_fine', 'late_fee', 'contribution_penalty'] },
+        },
+        _sum: { paidAmount: true },
+      }),
+      tx.memberObligation.aggregate({
+        where: {
+          orgId,
+          obligationType: { in: ['meeting_fine', 'late_fee', 'contribution_penalty'] },
+          status: { in: ['pending', 'overdue'] },
+        },
+        _sum: { amount: true, paidAmount: true },
+      }),
+      tx.loanApplication.findFirst({
+        where: { orgId },
+        orderBy: { updatedAt: 'desc' },
+        select: { updatedAt: true },
+      }),
+      tx.loanRepayment.findFirst({
+        where: { orgId },
+        orderBy: { updatedAt: 'desc' },
+        select: { updatedAt: true },
+      }),
+      tx.loanApplicationComment.findFirst({
+        where: { orgId },
+        orderBy: { createdAt: 'desc' },
+        select: { createdAt: true },
+      }),
     ]);
 
     const savingsThisMonth = bigintToSafeNumber(savingsThisMonthAgg._sum.claimedAmount ?? 0n);
@@ -147,6 +212,19 @@ export class OrgDashboardRepository {
       }
     }
 
+    const latestLoanActivityAt = [
+      latestLoanApplication?.updatedAt,
+      latestLoanRepayment?.updatedAt,
+      latestLoanComment?.createdAt,
+    ]
+      .filter((value): value is Date => Boolean(value))
+      .sort((a, b) => b.getTime() - a.getTime())[0];
+
+    const openLoanAmount = bigintToSafeNumber(openLoanInstallmentsAgg._sum.amount ?? 0n);
+    const openLoanPaid = bigintToSafeNumber(openLoanInstallmentsAgg._sum.paidAmount ?? 0n);
+    const openFineAmount = bigintToSafeNumber(openFinesAgg._sum.amount ?? 0n);
+    const openFinePaid = bigintToSafeNumber(openFinesAgg._sum.paidAmount ?? 0n);
+
     return {
       totalMembers,
       activeMembers,
@@ -166,6 +244,14 @@ export class OrgDashboardRepository {
       repaymentsDueTodayCount,
       openObligationsCount,
       overdueObligationsCount,
+      loansIssuedCount: issuedLoansAgg._count._all,
+      loansIssuedAmount: bigintToSafeNumber(issuedLoansAgg._sum.requestedAmount ?? 0n),
+      loansOutstandingAmount: Math.max(0, openLoanAmount - openLoanPaid),
+      loansRepaidAmount: bigintToSafeNumber(verifiedRepaymentsAgg._sum.amount ?? 0n),
+      activeLoansCount: activeLoanSourceIds.length,
+      finesCollectedAmount: bigintToSafeNumber(finesPaidAgg._sum.paidAmount ?? 0n),
+      finesOutstandingAmount: Math.max(0, openFineAmount - openFinePaid),
+      latestLoanActivityAt: latestLoanActivityAt?.toISOString() ?? null,
     };
   }
 }

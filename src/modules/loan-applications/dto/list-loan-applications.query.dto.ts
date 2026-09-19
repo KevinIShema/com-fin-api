@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsDateString, IsIn, IsOptional, IsString } from 'class-validator';
+import { IsBoolean, IsDateString, IsIn, IsOptional, IsString, IsUUID } from 'class-validator';
 import { PaginationQueryDto } from '../../../common/pagination/pagination-query.dto';
 
 const LOAN_STATUSES = ['pending', 'under_review', 'approved', 'disbursed', 'rejected', 'expired'] as const;
@@ -23,6 +23,11 @@ export class ListLoanApplicationsQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsString()
   q?: string;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'Staff-only: restrict to one member\'s applications.' })
+  @IsOptional()
+  @IsUUID()
+  membershipId?: string;
 
   @ApiPropertyOptional({ description: 'Only applications created on or after this date.' })
   @IsOptional()

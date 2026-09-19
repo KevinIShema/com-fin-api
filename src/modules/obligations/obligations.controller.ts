@@ -117,6 +117,24 @@ export class ObligationsController {
     return this.runOrThrow(() => this.service.waive(orgId, this.callerOf(tenant, user), id));
   }
 
+  @Post(':id/unwaive')
+  @HttpCode(HttpStatus.OK)
+  @RequiresPermission('update', 'MemberObligation')
+  @Audited('obligation.unwaive', 'MemberObligation')
+  @ApiOkResponse({ type: ObligationResponseDto })
+  async unwaive(
+    @CurrentOrg() tenant: TenantRequestContext,
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<ObligationResponseDto> {
+    assertOrgMatch(orgId, tenant);
+    if (tenant.roleKey === 'member') {
+      throw new ForbiddenException('Members cannot unwaive obligations.');
+    }
+    return this.runOrThrow(() => this.service.unwaive(orgId, this.callerOf(tenant, user), id));
+  }
+
   @Post(':id/collect')
   @HttpCode(HttpStatus.OK)
   @RequiresPermission('update', 'MemberObligation')

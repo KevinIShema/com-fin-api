@@ -105,6 +105,9 @@ describe('LoanApplicationsService', () => {
     policyService.getLoansPolicy.mockResolvedValue(defaultLoansPolicy);
     obligationsService.getMaxLoanOverdueDays.mockResolvedValue(0);
     obligationsService.createLoanInstallments.mockResolvedValue(0);
+    obligationsService.listInstallmentsForLoan.mockResolvedValue([]);
+    repository.listRepaymentsForApplication.mockResolvedValue([]);
+    accountService.findOwnedAccount.mockResolvedValue(null);
     service = new LoanApplicationsService(
       repository,
       commentRepository,
@@ -453,6 +456,7 @@ describe('LoanApplicationsService', () => {
       expect(result.creditSummary.verifiedContributionsCount).toBe(4);
       expect(result.creditSummary.rejectedContributionsCount).toBe(1);
       expect(result.creditSummary.memberSinceDays).toBeGreaterThanOrEqual(29);
+      expect(result.issuedLoan).toBeNull();
     });
 
     it('also includes the soft-warning eligibility signals alongside the credit summary', async () => {
@@ -472,6 +476,81 @@ describe('LoanApplicationsService', () => {
         'min_savings_balance',
         'max_loan_multiple_of_savings',
       ]);
+    });
+
+    it('attaches issued-loan schedule and repayment totals once the loan has been paid out', async () => {
+      repository.findById.mockResolvedValue({
+        ...pendingApplication,
+        status: 'approved',
+        resultingTransactionId: 'tx-1',
+        reviewedAt: new Date('2026-01-15T00:00:00.000Z'),
+      });
+      commentRepository.listForApplication.mockResolvedValue([]);
+      const savingsAccount: AccountRecord = { ...loanAccount, id: 'acct-savings', accountType: 'member_savings', normalBalanceSide: 'credit' };
+      accountService.ensureMemberSavingsAccount.mockResolvedValue(savingsAccount);
+      accountService.getBalance.mockResolvedValue(50000n);
+      accountService.findOwnedAccount.mockResolvedValue(loanAccount);
+      repository.findMembershipJoinedAt.mockResolvedValue(new Date());
+      repository.countPaymentClaimsByStatus.mockResolvedValue(0);
+      obligationsService.listInstallmentsForLoan.mockResolvedValue([
+        {
+          id: 'inst-1',
+          orgId,
+          membershipId: 'membership-1',
+          obligationType: 'loan_installment',
+          sourceType: 'loan_application',
+          sourceId: 'loan-1',
+          amount: 25000,
+          paidAmount: 10000,
+          remainingAmount: 15000,
+          dueDate: '2026-02-15T00:00:00.000Z',
+          status: 'pending',
+          description: 'Loan installment 1 of 2',
+          paidTransactionId: null,
+          createdAt: '2026-01-15T00:00:00.000Z',
+        },
+        {
+          id: 'inst-2',
+          orgId,
+          membershipId: 'membership-1',
+          obligationType: 'loan_installment',
+          sourceType: 'loan_application',
+          sourceId: 'loan-1',
+          amount: 25000,
+          paidAmount: 0,
+          remainingAmount: 25000,
+          dueDate: '2026-03-15T00:00:00.000Z',
+          status: 'pending',
+          description: 'Loan installment 2 of 2',
+          paidTransactionId: null,
+          createdAt: '2026-01-15T00:00:00.000Z',
+        },
+      ]);
+      repository.listRepaymentsForApplication.mockResolvedValue([
+        {
+          id: 'rep-1',
+          amount: 10000n,
+          method: 'cash',
+          reference: null,
+          status: 'verified',
+          createdAt: new Date('2026-02-01T00:00:00.000Z'),
+          reviewedAt: new Date('2026-02-01T00:00:00.000Z'),
+        },
+      ]);
+
+      const result = await service.get(orgId, treasurer, 'loan-1');
+
+      expect(result.issuedLoan).toMatchObject({
+        disbursedAmount: 50000,
+        totalDue: 50000,
+        totalRepaid: 10000,
+        remainingAmount: 40000,
+        nextDueDate: '2026-02-15T00:00:00.000Z',
+        overdueInstallmentsCount: 0,
+        loanAccountNumber: loanAccount.accountNumber,
+      });
+      expect(result.issuedLoan?.installments).toHaveLength(2);
+      expect(result.issuedLoan?.repayments).toHaveLength(1);
     });
   });
 

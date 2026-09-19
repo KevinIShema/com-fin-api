@@ -71,6 +71,10 @@ export class AccountService {
     return this.accountRepository.findByAccountNumberInOrg(orgId, accountNumber);
   }
 
+  async findOwnedAccount(orgId: string, membershipId: string, accountType: AccountType): Promise<AccountRecord | null> {
+    return this.accountRepository.findByOwnerMembership(orgId, membershipId, accountType);
+  }
+
   async list(orgId: string, filter: { page: number; pageSize: number }) {
     const { items, total } = await this.accountRepository.list(orgId, filter);
     return {

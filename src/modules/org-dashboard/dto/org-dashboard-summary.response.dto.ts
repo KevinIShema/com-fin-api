@@ -22,4 +22,28 @@ export class OrgDashboardSummaryResponseDto {
   @ApiProperty({ description: 'Loan installments due today.' }) repaymentsDueTodayCount!: number;
   @ApiProperty() openObligationsCount!: number;
   @ApiProperty() overdueObligationsCount!: number;
+
+  @ApiProperty({ description: 'Loans that have actually been paid out to members.' })
+  loansIssuedCount!: number;
+
+  @ApiProperty({ description: 'Whole RWF disbursed to members (principal).' })
+  loansIssuedAmount!: number;
+
+  @ApiProperty({ description: 'Whole RWF still owed on open loan installments.' })
+  loansOutstandingAmount!: number;
+
+  @ApiProperty({ description: 'Whole RWF repaid against issued loans so far.' })
+  loansRepaidAmount!: number;
+
+  @ApiProperty({ description: 'Issued loans that still have remaining installments.' })
+  activeLoansCount!: number;
+
+  @ApiProperty({ description: 'Whole RWF of meeting fines, late fees, and penalties collected.' })
+  finesCollectedAmount!: number;
+
+  @ApiProperty({ description: 'Whole RWF of fines still outstanding.' })
+  finesOutstandingAmount!: number;
+
+  @ApiPropertyOptional({ nullable: true, description: 'Latest loan application, comment, or repayment activity.' })
+  latestLoanActivityAt!: string | null;
 }

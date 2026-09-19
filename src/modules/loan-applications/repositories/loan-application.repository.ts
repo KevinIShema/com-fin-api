@@ -80,6 +80,36 @@ export class LoanApplicationRepository {
     return row ? this.toRecord(row) : null;
   }
 
+  async listRepaymentsForApplication(
+    orgId: string,
+    loanApplicationId: string,
+  ): Promise<
+    {
+      id: string;
+      amount: bigint;
+      method: string;
+      reference: string | null;
+      status: string;
+      createdAt: Date;
+      reviewedAt: Date | null;
+    }[]
+  > {
+    const tx = this.tenantContext.getClient();
+    return tx.loanRepayment.findMany({
+      where: { orgId, loanApplicationId },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        amount: true,
+        method: true,
+        reference: true,
+        status: true,
+        createdAt: true,
+        reviewedAt: true,
+      },
+    });
+  }
+
   async create(input: CreateLoanApplicationInput): Promise<LoanApplicationRecord> {
     const tx = this.tenantContext.getClient();
     const row = await tx.loanApplication.create({

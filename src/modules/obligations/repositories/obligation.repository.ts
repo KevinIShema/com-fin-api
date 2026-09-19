@@ -164,6 +164,26 @@ export class ObligationRepository {
     return rows.map((row) => this.toRecord(row));
   }
 
+  /** Full schedule for one loan (every status), oldest due date first — staff issued-loan status. */
+  async listInstallmentsForLoan(
+    orgId: string,
+    membershipId: string,
+    loanApplicationId: string,
+  ): Promise<MemberObligationRecord[]> {
+    const tx = this.tenantContext.getClient();
+    const rows = await tx.memberObligation.findMany({
+      where: {
+        orgId,
+        membershipId,
+        obligationType: 'loan_installment',
+        sourceType: 'loan_application',
+        sourceId: loanApplicationId,
+      },
+      orderBy: [{ dueDate: 'asc' }, { createdAt: 'asc' }],
+    });
+    return rows.map((row) => this.toRecord(row));
+  }
+
   /**
    * Adds `amount` to this obligation's paid-so-far total, flipping it to
    * 'paid' once fully covered. Used for partial/waterfall payment
@@ -187,6 +207,16 @@ export class ObligationRepository {
     const row = await tx.memberObligation.update({
       where: { id },
       data: { status: 'waived', waivedByUserId, waivedAt: new Date() },
+    });
+    return this.toRecord(row);
+  }
+
+  /** Restores a waived installment/fine so it can be collected again. Remaining amount decides pending vs overdue. */
+  async markUnwaived(id: string, status: 'pending' | 'overdue'): Promise<MemberObligationRecord> {
+    const tx = this.tenantContext.getClient();
+    const row = await tx.memberObligation.update({
+      where: { id },
+      data: { status, waivedByUserId: null, waivedAt: null },
     });
     return this.toRecord(row);
   }

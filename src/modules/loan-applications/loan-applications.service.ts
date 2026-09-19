@@ -72,6 +72,42 @@ export interface LoanVoteStateView {
   voters: { voterUserId: string; decision: VoteDecision; note: string | null; at: Date }[];
 }
 
+export interface IssuedLoanInstallmentView {
+  id: string;
+  amount: number;
+  paidAmount: number;
+  remainingAmount: number;
+  dueDate: string | null;
+  status: string;
+  description: string | null;
+}
+
+export interface IssuedLoanRepaymentView {
+  id: string;
+  amount: number;
+  method: string;
+  reference: string | null;
+  status: string;
+  recordedAt: Date;
+  verifiedAt: Date | null;
+}
+
+export interface IssuedLoanStatusView {
+  disbursedAmount: number;
+  disbursedAt: Date | null;
+  interestRate: number | null;
+  termMonths: number | null;
+  totalDue: number;
+  totalRepaid: number;
+  remainingAmount: number;
+  nextDueDate: string | null;
+  overdueInstallmentsCount: number;
+  loanAccountNumber: string | null;
+  loanAccountBalance: number;
+  installments: IssuedLoanInstallmentView[];
+  repayments: IssuedLoanRepaymentView[];
+}
+
 export interface LoanApplicationDetailView extends LoanApplicationView {
   comments: { id: string; authorUserId: string; body: string; createdAt: Date }[];
   creditSummary: {
@@ -82,6 +118,7 @@ export interface LoanApplicationDetailView extends LoanApplicationView {
   };
   eligibility: LoanEligibilityView;
   voteState: LoanVoteStateView;
+  issuedLoan: IssuedLoanStatusView | null;
 }
 
 export type EligibilitySignalType =
@@ -128,12 +165,15 @@ export class LoanApplicationsService {
   async list(
     orgId: string,
     caller: CallerContext,
-    filter: Omit<ListLoanApplicationsFilter, 'membershipId' | 'awaitingMyVoteUserId'> & { awaitingMyVote?: boolean },
+    filter: Omit<ListLoanApplicationsFilter, 'membershipId' | 'awaitingMyVoteUserId'> & {
+      awaitingMyVote?: boolean;
+      membershipId?: string;
+    },
   ): Promise<{ items: LoanApplicationView[]; total: number }> {
-    const { awaitingMyVote, ...rest } = filter;
+    const { awaitingMyVote, membershipId, ...rest } = filter;
     const { items, total } = await this.repository.list(orgId, {
       ...rest,
-      membershipId: caller.roleKey === 'member' ? caller.membershipId : undefined,
+      membershipId: caller.roleKey === 'member' ? caller.membershipId : membershipId,
       awaitingMyVoteUserId: awaitingMyVote && caller.roleKey !== 'member' ? caller.userId : undefined,
     });
     return { items: items.map(this.toView), total };
@@ -141,11 +181,12 @@ export class LoanApplicationsService {
 
   async get(orgId: string, caller: CallerContext, id: string): Promise<LoanApplicationDetailView> {
     const record = await this.findOwnedOrThrow(orgId, caller, id);
-    const [comments, creditSummary, eligibility, voteState] = await Promise.all([
+    const [comments, creditSummary, eligibility, voteState, issuedLoan] = await Promise.all([
       this.commentRepository.listForApplication(orgId, id),
       this.buildCreditSummary(orgId, record.membershipId),
       this.getEligibility(orgId, record.membershipId),
       this.buildVoteState(orgId, record, caller),
+      this.buildIssuedLoan(orgId, record),
     ]);
     return {
       ...this.toView(record),
@@ -153,6 +194,7 @@ export class LoanApplicationsService {
       creditSummary,
       eligibility,
       voteState,
+      issuedLoan,
     };
   }
 
@@ -489,6 +531,52 @@ export class LoanApplicationsService {
       memberSinceDays,
       verifiedContributionsCount: verifiedCount,
       rejectedContributionsCount: rejectedCount,
+    };
+  }
+
+  /**
+   * Schedule, repayments, and remaining balance for a loan that has already
+   * been paid out. Null until disbursement (or single-mode approve) has
+   * created installments — staff still see the lifecycle/messages without it.
+   */
+  private async buildIssuedLoan(orgId: string, record: LoanApplicationRecord): Promise<IssuedLoanStatusView | null> {
+    const [installments, repayments, loanAccount] = await Promise.all([
+      this.obligationsService.listInstallmentsForLoan(orgId, record.membershipId, record.id),
+      this.repository.listRepaymentsForApplication(orgId, record.id),
+      this.accountService.findOwnedAccount(orgId, record.membershipId, 'member_loan'),
+    ]);
+    if (installments.length === 0 && !record.resultingTransactionId) return null;
+
+    const totalDue = installments.reduce((sum, item) => sum + item.amount, 0);
+    const totalRepaid = installments.reduce((sum, item) => sum + item.paidAmount, 0);
+    const remainingAmount = installments
+      .filter((item) => item.status === 'pending' || item.status === 'overdue')
+      .reduce((sum, item) => sum + item.remainingAmount, 0);
+    const nextOpen = installments.find((item) => item.status === 'pending' || item.status === 'overdue');
+    const loanAccountBalance = loanAccount ? bigintToSafeNumber(await this.accountService.getBalance(orgId, loanAccount.id)) : 0;
+
+    return {
+      disbursedAmount: bigintToSafeNumber(record.requestedAmount),
+      disbursedAt: record.reviewedAt,
+      interestRate: record.interestRate,
+      termMonths: record.termMonths,
+      totalDue,
+      totalRepaid,
+      remainingAmount,
+      nextDueDate: nextOpen?.dueDate ?? null,
+      overdueInstallmentsCount: installments.filter((item) => item.status === 'overdue').length,
+      loanAccountNumber: loanAccount?.accountNumber ?? null,
+      loanAccountBalance,
+      installments,
+      repayments: repayments.map((row) => ({
+        id: row.id,
+        amount: bigintToSafeNumber(row.amount),
+        method: row.method,
+        reference: row.reference,
+        status: row.status,
+        recordedAt: row.createdAt,
+        verifiedAt: row.reviewedAt,
+      })),
     };
   }
 

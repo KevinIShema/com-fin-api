@@ -18,7 +18,7 @@ export class ListMembershipsQueryDto extends PaginationQueryDto {
   @IsUUID()
   groupId?: string;
 
-  @ApiPropertyOptional({ description: 'Free-text search on member name.' })
+  @ApiPropertyOptional({ description: 'Free-text search on name, email, phone, or account number.' })
   @IsOptional()
   @IsString()
   q?: string;

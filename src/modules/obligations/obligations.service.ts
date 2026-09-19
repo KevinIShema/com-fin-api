@@ -86,6 +86,24 @@ export class ObligationsService {
     return this.toView(updated);
   }
 
+  async unwaive(orgId: string, caller: CallerContext, id: string): Promise<ObligationView> {
+    const record = await this.findOwnedOrThrow(orgId, caller, id);
+    if (record.status !== 'waived') {
+      throw new ConflictException('Only waived obligations can be unwaived.');
+    }
+    if (record.paidAmount >= record.amount) {
+      throw new ConflictException('This obligation is already fully paid.');
+    }
+    const isOverdue = Boolean(record.dueDate && record.dueDate.getTime() < Date.now());
+    const updated = await this.repository.markUnwaived(record.id, isOverdue ? 'overdue' : 'pending');
+    return this.toView(updated);
+  }
+
+  async listInstallmentsForLoan(orgId: string, membershipId: string, loanApplicationId: string): Promise<ObligationView[]> {
+    const items = await this.repository.listInstallmentsForLoan(orgId, membershipId, loanApplicationId);
+    return items.map((item) => this.toView(item));
+  }
+
   async collect(orgId: string, caller: CallerContext, id: string, idempotencyKey: string): Promise<ObligationView> {
     const record = await this.findOwnedOrThrow(orgId, caller, id);
     if (record.status === 'paid') {

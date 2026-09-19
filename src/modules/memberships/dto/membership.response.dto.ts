@@ -152,8 +152,17 @@ export class MemberProfileResponseDto {
   @ApiProperty({ nullable: true })
   savingsAccountNumber?: string | null;
 
+  @ApiProperty({ nullable: true, format: 'uuid' })
+  loanAccountId?: string | null;
+
+  @ApiProperty({ nullable: true })
+  loanAccountNumber?: string | null;
+
   @ApiProperty({ nullable: true })
   balance!: string | null;
+
+  @ApiProperty({ nullable: true, description: 'Outstanding member-loan ledger balance, whole RWF as a decimal string.' })
+  loanBalance?: string | null;
 
   @ApiProperty({ type: [AttendanceResponseDto] })
   recentAttendance!: AttendanceResponseDto[];

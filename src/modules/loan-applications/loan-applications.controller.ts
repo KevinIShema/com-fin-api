@@ -72,6 +72,7 @@ export class LoanApplicationsController {
       status: query.status,
       awaitingMyVote: query.awaitingMyVote,
       q: query.q,
+      membershipId: query.membershipId,
       appliedAfter: query.appliedAfter,
       appliedBefore: query.appliedBefore,
     });

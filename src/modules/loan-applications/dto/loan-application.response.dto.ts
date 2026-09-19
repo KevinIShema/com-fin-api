@@ -165,6 +165,93 @@ export class LoanVoteStateResponseDto {
   voters!: LoanVoterResponseDto[];
 }
 
+export class IssuedLoanInstallmentResponseDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ description: 'Whole RWF.' })
+  amount!: number;
+
+  @ApiProperty({ description: 'Whole RWF.' })
+  paidAmount!: number;
+
+  @ApiProperty({ description: 'Whole RWF.' })
+  remainingAmount!: number;
+
+  @ApiPropertyOptional({ nullable: true })
+  dueDate!: string | null;
+
+  @ApiProperty({ enum: ['pending', 'overdue', 'paid', 'waived'] })
+  status!: string;
+
+  @ApiPropertyOptional({ nullable: true })
+  description!: string | null;
+}
+
+export class IssuedLoanRepaymentResponseDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ description: 'Whole RWF.' })
+  amount!: number;
+
+  @ApiProperty()
+  method!: string;
+
+  @ApiPropertyOptional({ nullable: true })
+  reference!: string | null;
+
+  @ApiProperty({ enum: ['pending', 'verified', 'rejected'] })
+  status!: string;
+
+  @ApiProperty()
+  recordedAt!: Date;
+
+  @ApiPropertyOptional({ nullable: true })
+  verifiedAt!: Date | null;
+}
+
+export class IssuedLoanStatusResponseDto {
+  @ApiProperty({ description: 'Whole RWF actually paid out to the member.' })
+  disbursedAmount!: number;
+
+  @ApiPropertyOptional({ nullable: true })
+  disbursedAt!: Date | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  interestRate!: number | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  termMonths!: number | null;
+
+  @ApiProperty({ description: 'Whole RWF — principal plus scheduled profit across all installments.' })
+  totalDue!: number;
+
+  @ApiProperty({ description: 'Whole RWF applied to installments so far.' })
+  totalRepaid!: number;
+
+  @ApiProperty({ description: 'Whole RWF still owed on the installment schedule (excludes waived).' })
+  remainingAmount!: number;
+
+  @ApiPropertyOptional({ nullable: true })
+  nextDueDate!: string | null;
+
+  @ApiProperty()
+  overdueInstallmentsCount!: number;
+
+  @ApiPropertyOptional({ nullable: true })
+  loanAccountNumber!: string | null;
+
+  @ApiProperty({ description: 'Whole RWF outstanding on the member loan ledger account.' })
+  loanAccountBalance!: number;
+
+  @ApiProperty({ type: [IssuedLoanInstallmentResponseDto] })
+  installments!: IssuedLoanInstallmentResponseDto[];
+
+  @ApiProperty({ type: [IssuedLoanRepaymentResponseDto] })
+  repayments!: IssuedLoanRepaymentResponseDto[];
+}
+
 export class LoanApplicationDetailResponseDto extends LoanApplicationSummaryResponseDto {
   @ApiProperty({ type: [LoanApplicationCommentResponseDto] })
   comments!: LoanApplicationCommentResponseDto[];
@@ -177,4 +264,11 @@ export class LoanApplicationDetailResponseDto extends LoanApplicationSummaryResp
 
   @ApiProperty({ type: LoanVoteStateResponseDto })
   voteState!: LoanVoteStateResponseDto;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    type: IssuedLoanStatusResponseDto,
+    description: 'Present once the loan has been issued (approved/disbursed) and installments exist.',
+  })
+  issuedLoan!: IssuedLoanStatusResponseDto | null;
 }

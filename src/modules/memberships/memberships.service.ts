@@ -173,7 +173,7 @@ export class MembershipsService {
     if (staff) {
       // Staff aren't inherently savings participants — no ledger/attendance/
       // receipts unless they're ALSO separately a plain member (a different row).
-      return { membership: staff, savingsAccountId: null, balance: null, recentAttendance: [], documents: [] };
+      return { membership: staff, savingsAccountId: null, savingsAccountNumber: null, loanAccountId: null, loanAccountNumber: null, balance: null, loanBalance: null, recentAttendance: [], documents: [] };
     }
 
     throw new MembershipNotFoundError();
@@ -185,9 +185,10 @@ export class MembershipsService {
     membership: MembershipSummaryRecord,
   ): Promise<MemberProfileRecord> {
     const account = await this.accountService.ensureMemberSavingsAccount(orgId, membership.id);
-    const balance = await this.accountService.getBalance(orgId, account.id);
-
-    const [attendanceRows, receiptRows] = await Promise.all([
+    const loanAccount = await this.accountService.findOwnedAccount(orgId, membership.id, 'member_loan');
+    const [balance, loanBalance, attendanceRows, receiptRows] = await Promise.all([
+      this.accountService.getBalance(orgId, account.id),
+      loanAccount ? this.accountService.getBalance(orgId, loanAccount.id) : Promise.resolve(null),
       tx.attendance.findMany({ where: { orgId, membershipId: membership.id }, orderBy: { recordedAt: 'desc' }, take: 10 }),
       tx.receipt.findMany({ where: { orgId, issuedToMembershipId: membership.id }, orderBy: { issuedAt: 'desc' }, take: 10 }),
     ]);
@@ -196,7 +197,10 @@ export class MembershipsService {
       membership,
       savingsAccountId: account.id,
       savingsAccountNumber: account.accountNumber,
+      loanAccountId: loanAccount?.id ?? null,
+      loanAccountNumber: loanAccount?.accountNumber ?? null,
       balance: balance.toString(),
+      loanBalance: loanBalance?.toString() ?? null,
       recentAttendance: attendanceRows.map((row) => ({
         id: row.id,
         meetingId: row.meetingId,

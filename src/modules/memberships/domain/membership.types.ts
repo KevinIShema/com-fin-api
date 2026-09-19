@@ -51,7 +51,10 @@ export interface MemberProfileRecord {
   membership: MembershipSummaryRecord;
   savingsAccountId: string | null;
   savingsAccountNumber?: string | null;
+  loanAccountId?: string | null;
+  loanAccountNumber?: string | null;
   balance: string | null;
+  loanBalance?: string | null;
   recentAttendance: AttendanceRecord[];
   documents: ReceiptRecord[];
 }

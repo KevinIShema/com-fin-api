@@ -8,6 +8,20 @@ export interface ListStaffFilter {
   q?: string;
 }
 
+function personSearch(raw: string): Prisma.OrganisationStaffWhereInput {
+  const term = raw.trim();
+  const digits = term.replace(/[\s-]/g, '');
+  return {
+    user: {
+      OR: [
+        { fullName: { contains: term, mode: 'insensitive' as const } },
+        { email: { contains: term, mode: 'insensitive' as const } },
+        { phone: { contains: digits.length > 0 ? digits : term } },
+      ],
+    },
+  };
+}
+
 /**
  * Mirrors MembershipRepository's shape exactly (same method signatures, same
  * `tx`-passed-in pattern) so MembershipsService can treat "which table" as an
@@ -22,7 +36,7 @@ export class OrganisationStaffRepository {
       orgId,
       ...(filter.status ? { status: filter.status } : {}),
       ...(filter.roleKey ? { role: { key: filter.roleKey } } : {}),
-      ...(filter.q ? { user: { fullName: { contains: filter.q, mode: 'insensitive' as const } } } : {}),
+      ...(filter.q ? personSearch(filter.q) : {}),
     };
     const rows = await tx.organisationStaff.findMany({
       where,

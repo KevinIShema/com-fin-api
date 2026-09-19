@@ -11,6 +11,19 @@ export interface ListMembershipsFilter {
   pageSize: number;
 }
 
+function personAndAccountSearch(orgId: string, raw: string): Prisma.MembershipWhereInput {
+  const term = raw.trim();
+  const digits = term.replace(/[\s-]/g, '');
+  return {
+    OR: [
+      { user: { fullName: { contains: term, mode: 'insensitive' as const } } },
+      { user: { email: { contains: term, mode: 'insensitive' as const } } },
+      { user: { phone: { contains: digits.length > 0 ? digits : term } } },
+      { ownedAccounts: { some: { orgId, accountNumber: { contains: digits.length > 0 ? digits : term } } } },
+    ],
+  };
+}
+
 const MEMBERSHIP_SUMMARY_INCLUDE = {
   user: true,
   role: { select: { key: true } },
@@ -37,7 +50,7 @@ export class MembershipRepository {
       ...(filter.status ? { status: filter.status } : {}),
       ...(filter.roleKey ? { role: { key: filter.roleKey } } : {}),
       ...(filter.groupId ? { groupId: filter.groupId } : {}),
-      ...(filter.q ? { user: { fullName: { contains: filter.q, mode: 'insensitive' as const } } } : {}),
+      ...(filter.q ? personAndAccountSearch(orgId, filter.q) : {}),
     };
 
     const [rows, total] = await Promise.all([
