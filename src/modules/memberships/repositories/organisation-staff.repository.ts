@@ -148,7 +148,7 @@ export class OrganisationStaffRepository {
     leftAt: Date | null;
     createdAt: Date;
     updatedAt: Date;
-    user: { fullName: string; email: string | null; phone: string | null };
+    user: { fullName: string; email: string | null; phone: string | null; memberCode?: string; status?: string };
     role: { key: string };
     org: { name: string };
   }): MembershipSummaryRecord {
@@ -166,6 +166,8 @@ export class OrganisationStaffRepository {
       fullName: row.user.fullName,
       email: row.user.email,
       phone: row.user.phone,
+      memberCode: row.user.memberCode,
+      userStatus: row.user.status,
       orgName: row.org.name,
       // Groups scope plain members only (Membership.groupId) — organisation
       // staff (org_admin/treasurer/secretary) have no group concept.

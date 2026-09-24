@@ -10,14 +10,14 @@ export class RegisterMemberDto {
   @ApiPropertyOptional({
     example: 'jean@example.com',
     description:
-      'Required when roleKey is org_admin/treasurer/secretary — organisation staff sign in with email, never a phone number.',
+      'Required when roleKey is org_admin/treasurer/secretary — organisation staff sign in with email, never a phone number. Optional for regular members.',
   })
-  @ValidateIf((dto: RegisterMemberDto) => isStaffRoleKey(dto.roleKey) || !dto.phone)
+  @ValidateIf((dto: RegisterMemberDto) => isStaffRoleKey(dto.roleKey) || Boolean(dto.email))
   @IsEmail()
   email?: string;
 
-  @ApiPropertyOptional({ example: '+250788123456', description: 'Contact number — not usable for a staff login.' })
-  @ValidateIf((dto: RegisterMemberDto) => !isStaffRoleKey(dto.roleKey) && !dto.email)
+  @ApiPropertyOptional({ example: '+250788123456', description: 'Contact number — optional for regular members.' })
+  @IsOptional()
   @IsString()
   phone?: string;
 

@@ -7,11 +7,13 @@ import { LoginHistoryRepository } from './repositories/login-history.repository'
 import { PasswordService } from './password.service';
 import { TokenService } from './token.service';
 import {
+  AccountAlreadyClaimedError,
   AccountAlreadyExistsError,
   AccountNotActiveError,
   EmailOrPhoneAlreadyInUseError,
   EmailOrPhoneRequiredError,
   InvalidCredentialsError,
+  MemberCodeNotFoundError,
   NoActiveMembershipError,
   StaffMustUseEmailError,
 } from './domain/auth.errors';
@@ -80,6 +82,48 @@ export class AuthService {
     // self-registered user can never already hold a platform-staff role, and
     // has no organisation to be "active" yet.
     return this.issueTokens(user, [], [], null, null);
+  }
+
+  async claimAccount(input: {
+    memberCode: string;
+    email?: string;
+    phone?: string;
+    password: string;
+  }): Promise<AuthResult> {
+    const user = await this.userRepository.findByMemberCode(input.memberCode.trim().toUpperCase());
+    if (!user) {
+      throw new MemberCodeNotFoundError();
+    }
+    // Only unclaimed accounts or accounts missing credentials can be claimed
+    if (user.status !== 'unclaimed' && user.email && user.phone) {
+      throw new AccountAlreadyClaimedError();
+    }
+    if (input.email) {
+      const existing = await this.userRepository.findByEmailOrPhone(input.email);
+      if (existing && existing.id !== user.id) {
+        throw new EmailOrPhoneAlreadyInUseError();
+      }
+    }
+    if (input.phone) {
+      const existing = await this.userRepository.findByEmailOrPhone(input.phone);
+      if (existing && existing.id !== user.id) {
+        throw new EmailOrPhoneAlreadyInUseError();
+      }
+    }
+    const passwordHash = await this.passwordService.hash(input.password);
+    const updatedUser = await this.userRepository.activateClaimedAccount(user.id, {
+      email: input.email,
+      phone: input.phone,
+      passwordHash,
+    });
+
+    const [memberships, staffOrgs, platformRole] = await Promise.all([
+      this.membershipLookupRepository.findActiveMembershipsForUser(user.id),
+      this.organisationStaffLookupRepository.findForUser(user.id),
+      this.platformMembershipLookupRepository.findActiveRoleKeyForUser(user.id),
+    ]);
+    const defaultOrgId = memberships[0]?.orgId ?? staffOrgs[0]?.orgId ?? null;
+    return this.issueTokens(updatedUser, memberships, staffOrgs, platformRole, defaultOrgId);
   }
 
   async login(input: LoginInput): Promise<AuthResult> {

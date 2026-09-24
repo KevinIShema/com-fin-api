@@ -29,6 +29,7 @@ const MEMBERSHIP_SUMMARY_INCLUDE = {
   role: { select: { key: true } },
   org: { select: { name: true } },
   group: { select: { name: true } },
+  ownedAccounts: { select: { accountNumber: true, accountType: true } },
 } as const;
 
 /**
@@ -150,11 +151,13 @@ export class MembershipRepository {
     leftAt: Date | null;
     createdAt: Date;
     updatedAt: Date;
-    user: { fullName: string; email: string | null; phone: string | null };
+    user: { fullName: string; email: string | null; phone: string | null; memberCode?: string; status?: string };
     role: { key: string };
     org: { name: string };
     group: { name: string } | null;
+    ownedAccounts?: { accountNumber: string; accountType: string }[];
   }): MembershipSummaryRecord {
+    const savingsAccount = row.ownedAccounts?.find((a) => a.accountType === 'member_savings');
     return {
       id: row.id,
       orgId: row.orgId,
@@ -169,6 +172,9 @@ export class MembershipRepository {
       fullName: row.user.fullName,
       email: row.user.email,
       phone: row.user.phone,
+      memberCode: row.user.memberCode,
+      userStatus: row.user.status,
+      accountNumber: savingsAccount?.accountNumber ?? null,
       orgName: row.org.name,
       groupId: row.groupId,
       groupName: row.group?.name ?? null,

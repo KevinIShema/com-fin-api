@@ -14,7 +14,8 @@ export type TransactionType =
   | 'correction'
   | 'manual_adjustment'
   | 'loan_disbursement'
-  | 'loan_repayment';
+  | 'loan_repayment'
+  | 'opening_balance';
 
 export type EntryDirection = 'debit' | 'credit';
 

@@ -40,6 +40,15 @@ export class MembershipSummaryResponseDto {
   @ApiProperty({ nullable: true })
   phone!: string | null;
 
+  @ApiProperty({ example: 'CF-7K3P9M', required: false })
+  memberCode?: string;
+
+  @ApiProperty({ enum: ['active', 'unclaimed', 'suspended'], required: false })
+  userStatus?: string;
+
+  @ApiProperty({ example: '1048291038', nullable: true, required: false })
+  accountNumber?: string | null;
+
   @ApiProperty()
   orgName!: string;
 

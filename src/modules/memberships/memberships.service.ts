@@ -244,6 +244,7 @@ export class MembershipsService {
         phone: input.phone ?? null,
         passwordHash,
         preferredLanguage: input.preferredLanguage ?? 'en',
+        status: input.email || input.phone ? 'active' : 'unclaimed',
       },
     });
 
@@ -253,7 +254,20 @@ export class MembershipsService {
     const membership = staff
       ? await this.organisationStaffRepository.create(tx, orgId, user.id, role.id)
       : await this.membershipRepository.create(tx, orgId, user.id, role.id);
-    return { membership, temporaryPassword: input.initialPassword ? undefined : temporaryPassword };
+
+    let savingsAccountNumber: string | undefined = undefined;
+    if (!staff) {
+      const savingsAccount = await this.accountService.ensureMemberSavingsAccount(orgId, membership.id);
+      savingsAccountNumber = savingsAccount.accountNumber;
+    }
+
+    return {
+      membership: {
+        ...membership,
+        accountNumber: savingsAccountNumber ?? membership.accountNumber,
+      },
+      temporaryPassword: input.initialPassword ? undefined : temporaryPassword,
+    };
   }
 
   /**

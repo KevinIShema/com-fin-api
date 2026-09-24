@@ -57,3 +57,17 @@ export class InvalidOrExpiredResetCodeError extends Error {
     this.name = 'InvalidOrExpiredResetCodeError';
   }
 }
+
+export class MemberCodeNotFoundError extends Error {
+  constructor() {
+    super('No account found with this member code.');
+    this.name = 'MemberCodeNotFoundError';
+  }
+}
+
+export class AccountAlreadyClaimedError extends Error {
+  constructor() {
+    super('This account has already been claimed and activated.');
+    this.name = 'AccountAlreadyClaimedError';
+  }
+}

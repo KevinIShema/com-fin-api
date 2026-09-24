@@ -21,6 +21,7 @@ import { PolicyModule } from './modules/policy/policy.module';
 import { LoanRepaymentsModule } from './modules/loan-repayments/loan-repayments.module';
 import { MemberMessagesModule } from './modules/member-messages/member-messages.module';
 import { EnquiriesModule } from './modules/enquiries/enquiries.module';
+import { DataImportModule } from './modules/data-import/data-import.module';
 
 /**
  * Every feature module that makes up the v1 API surface, in one place. Every
@@ -58,6 +59,7 @@ import { EnquiriesModule } from './modules/enquiries/enquiries.module';
     LoanRepaymentsModule,
     MemberMessagesModule,
     EnquiriesModule,
+    DataImportModule,
   ],
 })
 export class V1Module {}

@@ -6,6 +6,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  NotFoundException,
   Patch,
   Post,
   Req,
@@ -21,6 +22,7 @@ import type { AuthenticatedUser } from '../../common/auth/jwt-payload.interface'
 import { AuthService } from './auth.service';
 import { PasswordResetService } from './password-reset.service';
 import { RegisterDto } from './dto/register.dto';
+import { ClaimAccountDto } from './dto/claim-account.dto';
 import { LoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { SelectOrganisationDto } from './dto/select-organisation.dto';
@@ -32,12 +34,14 @@ import { UpdateProfileDto } from './dto/update-profile.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { AuthResponseDto, MembershipSummaryDto, SessionResponseDto, UserSummaryDto } from './dto/auth-response.dto';
 import {
+  AccountAlreadyClaimedError,
   AccountAlreadyExistsError,
   AccountNotActiveError,
   EmailOrPhoneAlreadyInUseError,
   EmailOrPhoneRequiredError,
   InvalidCredentialsError,
   InvalidOrExpiredResetCodeError,
+  MemberCodeNotFoundError,
   NoActiveMembershipError,
   StaffMustUseEmailError,
 } from './domain/auth.errors';
@@ -60,6 +64,20 @@ export class AuthController {
     } catch (err) {
       if (err instanceof AccountAlreadyExistsError) throw new ConflictException(err.message, { cause: err });
       if (err instanceof EmailOrPhoneRequiredError) throw new ConflictException(err.message, { cause: err });
+      throw err;
+    }
+  }
+
+  @Public()
+  @Post('claim-account')
+  @ApiCreatedResponse({ type: AuthResponseDto, description: 'Claims an offline/unclaimed member account using memberCode and binds phone/email with password.' })
+  async claimAccount(@Body() dto: ClaimAccountDto): Promise<AuthResponseDto> {
+    try {
+      return this.toResponse(await this.authService.claimAccount(dto));
+    } catch (err) {
+      if (err instanceof MemberCodeNotFoundError) throw new NotFoundException(err.message, { cause: err });
+      if (err instanceof AccountAlreadyClaimedError) throw new ConflictException(err.message, { cause: err });
+      if (err instanceof EmailOrPhoneAlreadyInUseError) throw new ConflictException(err.message, { cause: err });
       throw err;
     }
   }

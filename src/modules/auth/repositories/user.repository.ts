@@ -102,6 +102,22 @@ export class UserRepository {
     return this.toUserRecord(row);
   }
 
+  async activateClaimedAccount(
+    userId: string,
+    input: { email?: string; phone?: string; passwordHash: string },
+  ): Promise<UserRecord> {
+    const row = await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        ...(input.email !== undefined ? { email: input.email } : {}),
+        ...(input.phone !== undefined ? { phone: input.phone } : {}),
+        passwordHash: input.passwordHash,
+        status: 'active',
+      },
+    });
+    return this.toUserRecord(row);
+  }
+
   private toUserRecord(row: {
     id: string;
     memberCode: string;

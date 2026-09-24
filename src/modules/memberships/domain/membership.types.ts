@@ -27,6 +27,9 @@ export interface MembershipSummaryRecord {
   fullName: string;
   email: string | null;
   phone: string | null;
+  memberCode?: string;
+  userStatus?: string;
+  accountNumber?: string | null;
   orgName: string;
   groupId: string | null;
   groupName: string | null;
